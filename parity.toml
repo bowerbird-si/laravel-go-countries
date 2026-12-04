@@ -1,0 +1,30 @@
+# The PHP parity contract for this port. Format: the kit's parity/README.md.
+# Validate with `scripts/kit parity validate`; the README's parity table is generated from it.
+schema = 1
+
+[upstream]
+package = "rinvex/countries"
+version = "v9.1.0"
+commit = "7ece458023997be0a1ea2b547b3919818b70a6c1"     # the full commit SHA of that release
+license = "MIT"
+url = "https://github.com/rinvex/countries"
+
+[fixtures]
+# The fixtures come from their owner, another port of the same package. `scripts/kit parity sync`
+# copies them into `path` and copies the owner's count here; the owner's ability ids are shared.
+count = 0
+source = "github.com/bowerbird-si/laravel-rust-countries@eda9498a7852175db27b04da1a9ac96a42f99c38:conformance/fixtures"
+path = "testdata/conformance"
+
+[parity]
+level = "partial"
+verified = 2026-12-04
+
+# The ability rows come from the owner: `scripts/kit parity sync` adds them as planned rows. Set each
+# row's status and tests for this port; the ids stay the owner's.
+
+[[ability]]
+id = "example"
+upstream = "Replace with the first ability of rinvex/countries"
+status = "planned"
+core = true
