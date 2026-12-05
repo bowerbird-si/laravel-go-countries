@@ -6,8 +6,9 @@
 
 Go port of [`rinvex/countries`](https://github.com/rinvex/countries): country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules.
 
-It aims to produce the same output as the PHP package on Laravel for Go, and is tested against fixtures
-that PHP itself generates.
+It returns what the PHP package returns, for every country and every getter, and is tested against
+6,665 fixtures that PHP itself generated. The data is embedded in the module: no files to publish, no
+network, no configuration.
 
 **Status:** in development, not released yet.
 
@@ -22,18 +23,29 @@ package countries_test
 
 import (
 	"fmt"
+	"log"
+	"strings"
 
 	"github.com/bowerbird-si/laravel-go-countries"
 )
 
-// The quick start: the README shows this example, and CI runs it.
 func Example() {
-	fmt.Println(countries.Version != "")
-	// Output: true
+	eg, err := countries.Lookup("eg")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println(eg.Name(), eg.Alpha2(), eg.Alpha3(), eg.NumericCode())
+	fmt.Println(eg.Capital(), eg.Currency().Code(), strings.Join(eg.Dialling().CallingCodes(), ","))
+	// Output:
+	// Egypt EG EGY 818
+	// Cairo EGP 20
 }
 ```
 
-The same code is in [`example_test.go`](example_test.go); CI compiles it, and runs it when it has an `// Output:` line.
+This is the `Example` function of [`example_test.go`](example_test.go), which CI runs. The
+[guide](docs/index.md) covers lookups and `Where`, currencies, flags, boundaries, divisions and the
+validation rules.
 
 ## PHP parity
 
@@ -49,11 +61,66 @@ Every ability is listed in [`parity.toml`](parity.toml), with the tests that cov
 
 ## Differences from PHP
 
-None yet. Every deliberate difference is listed here, with its reason.
+Fourteen abilities differ on purpose. [`parity.toml`](parity.toml) gives each one's reason and tests.
+
+Codes and queries:
+
+- **A code is only a code.** PHP builds a file path from the code, so `country('../translations/eg')`
+  reads another file. `Lookup` accepts country codes only; anything else is `ErrInvalidCountry`.
+- **An unknown `where` operator is an error.** `Where("capital", "LIKE", "Cairo")` gives
+  `ErrInvalidOperator`, where PHP silently compares with `=`.
+
+Values where PHP throws a `TypeError` or `ValueError`:
+
+- **Short-list records answer.** On a record from `Shortlist()`, `CallingCode()` returns the calling
+  code, `Currency()` the currency by its code and `Currencies()` a list of that one currency. PHP
+  throws.
+- **A record that can't be built is `ErrMissingAttributes`.** `New` reports it for a mistyped
+  mandatory attribute as well, where PHP throws.
+- **Fractional areas.** `Area()` is a `float64` and returns the area of Monaco, the US Minor Outlying
+  Islands and the Vatican, which PHP's `?int` getter throws on.
+- **Codes the data holds as the integer 0** (EDGAR, ITU, FIFA, MARC and the international prefix of a
+  few countries) are an empty string.
+- **Kosovo's missing dialling lengths** are 0 and an empty list.
+- **The Maldives' own record holds `false` for its data-protection regime.** `DataProtection()` returns
+  an empty string; PHP returns the boolean.
+- **A country code that is not two letters** gives no time zones; PHP throws a `ValueError`.
+
+Values that don't change:
+
+- **No `setAttributes()`.** A `Country` never changes. `New` builds one from a whole record and keeps the
+  constructor's check; `With(key, value)` returns a copy with one attribute set.
+- **Typed getters.** After `With` gives an attribute another shape, a getter returns nothing for it
+  (`TLDs()` for a map, say), where PHP returns whatever array is there. The shipped data always has
+  the expected shapes.
+- **Time zones and locales are a snapshot.** `Timezones()` and `Locales()` return the lists of the pinned
+  test environment (tzdata 2026.5, ICU 72.1), the same on every server. PHP reads the server's own.
+
+Laravel:
+
+- **English messages.** The rules ship "The :attribute field must be a valid country code." and the
+  currency equivalent. PHP passes translation keys it ships no translation for. `Message` replaces them.
+- **No service provider.** Laravel for Go has no named rules: `countryrule.Country()` and
+  `countryrule.Currency()` are values placed on the field.
 
 ## Installation and configuration
 
-See the [guide](docs/index.md).
+```sh
+go get github.com/bowerbird-si/laravel-go-countries
+```
+
+| Import | What it adds |
+| --- | --- |
+| `github.com/bowerbird-si/laravel-go-countries` | Countries, currencies, `Where`, time zones and locales |
+| `github.com/bowerbird-si/laravel-go-countries/flags` | SVG flags (about 1.2 MB) |
+| `github.com/bowerbird-si/laravel-go-countries/geojson` | GeoJSON boundaries (about 2.9 MB) |
+| `github.com/bowerbird-si/laravel-go-countries/divisions` | States, provinces and regions (about 0.25 MB) |
+| `github.com/bowerbird-si/laravel-go-countries/countryrule` | The `country` and `currency` validation rules |
+
+Every data file is embedded, compressed one file at a time, and a lookup decompresses only the country
+it needs. The asset packages are separate so a program that never shows a flag doesn't carry them.
+There is nothing to configure. Only `countryrule` imports the framework; the other packages need the
+standard library alone.
 
 ## Compatibility
 
@@ -64,7 +131,7 @@ See the [guide](docs/index.md).
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-79 tests · 6,665 PHP fixtures (counted by `kit readme`)
+82 tests · 6,665 PHP fixtures (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing
@@ -76,10 +143,21 @@ sure, open an issue first.
 
 ## Credits
 
-Based on [rinvex/countries](https://github.com/rinvex/countries). Its licence notice is in [NOTICE](NOTICE).
+A port of [rinvex/countries](https://github.com/rinvex/countries), whose data files this module embeds
+unchanged. Those files come from:
+
+- [countries/countries](https://github.com/countries/countries): country data, regions and divisions.
+- [mledoze/countries](https://github.com/mledoze/countries): GeoJSON boundaries and SVG flags.
+- The [IANA Time Zone Database](https://www.iana.org/time-zones) and [ICU](https://icu.unicode.org)
+  data: the time zone and locale tables.
+
+[`NOTICE`](NOTICE) has the licence notices and the further sources the upstream names.
 
 ## Status and licence
 
-Maintenance status: active. MIT licensed, see [LICENSE](LICENSE).
+Maintenance status: active. The code is MIT licensed, see [LICENSE](LICENSE). The embedded data files keep
+their sources' licences: MIT for the country data, the Open Database License 1.0 and the Database Contents
+License 1.0 for the boundaries and flags, and the terms in [`NOTICE`](NOTICE) for the time zone and
+locale tables ([`LICENSES/`](LICENSES) has the licence texts).
 
 Community package, not affiliated with Laravel.
