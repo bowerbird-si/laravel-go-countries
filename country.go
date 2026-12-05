@@ -343,9 +343,10 @@ func (c Country) array(key string) any {
 	return v
 }
 
-// With returns a copy of c with value stored under key. The key is taken literally: "geo" replaces
-// the whole geographic data, and "geo.area" adds an attribute that Get finds before the area
-// inside "geo". PHP: set($key, $value), which changes the object in place.
+// With returns a copy of c with value stored under key. The key is taken literally, as PHP's set()
+// stores it: "geo" replaces the whole geographic data, and "geo.area" adds an attribute named
+// "geo.area" that Get and the getters read before the area inside "geo", so Geo().Area() follows it.
+// PHP: set($key, $value), which changes the object in place.
 //
 // The copy must pass the check New makes, or the result is ErrMissingAttributes. A value that is
 // not JSON data gives ErrInvalidValue.

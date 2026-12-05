@@ -89,19 +89,20 @@ an empty map from the data marshals as the data has it, `{}` or `[]`.
 
 ## Tristate: booleans the data may leave out
 
-`postal_code`, `landlocked` and `eu_member` are `true`, `false` or missing. Their getters return a
-`Tristate`: `countries.Unknown`, `countries.False` or `countries.True`. It doesn't convert to `bool`, so
-the missing case can't go unnoticed.
+`postal_code`, `landlocked` and `eu_member` are `true`, `false` or missing, and PHP's
+`usesPostalCode()`, `isLandlocked()` and `isEuMember()` return just that: `true`, `false` or `null`. Their
+getters return a `Tristate`: `countries.True`, `countries.False` or `countries.Unknown`. It doesn't
+convert to `bool`, so the missing case can't go unnoticed.
 
 ```go
 no, _ := countries.Lookup("no")
 member := no.Extra().EUMember()
 member.Known() // false: the data says nothing about Norway
-member.True()  // false: PHP's isEuMember() answer
+member.True()  // false
 ```
 
-`True()` gives what PHP's `isEuMember()`, `isLandlocked()` and `usesPostalCode()` return when you only
-need a yes or no. PHP can't tell "not recorded" from `false`; `Known()` can.
+`True()` answers the yes-or-no question, as `if ($country->isEuMember())` does in PHP, where `null`
+counts as false. `Known()` tells "not recorded" from `false`, which that `if` cannot.
 
 ## Grouped data
 
@@ -128,7 +129,8 @@ A key that is missing or set to `null` gives `(nil, false)`; a `null` found insi
 
 `With(key, value)` returns a copy with one attribute set, as PHP's `set($key, $value)`, which changes the
 object in place. The key is taken literally: `"geo"` replaces all of the geography, while `"geo.area"`
-adds an attribute named `geo.area`, which `Get("geo.area")` then finds first.
+adds an attribute named `geo.area` that `Get("geo.area")` and the getters, such as `Geo().Area()`, find
+before the area inside `geo`.
 
 ```go
 moved, err := eg.With("capital", "Alexandria")
