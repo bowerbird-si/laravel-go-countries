@@ -210,13 +210,13 @@ var getterCalls = map[string]func(c countries.Country) any{
 	"getLocales":                        func(c countries.Country) any { return c.Locales() },
 }
 
-// The PHP getters that declare a string, a number, a list or a three-state flag: they decide what
-// the port answers where PHP threw a TypeError.
+// The PHP getters that declare a string, a number or a list: they decide what the port answers where
+// PHP threw a TypeError. The three-state flags need no rule: the port's Tristate marshals to the
+// true, false or null that PHP's getters return.
 var (
-	stringGetters   = map[string]bool{}
-	numberGetters   = map[string]bool{}
-	listGetters     = map[string]bool{}
-	tristateGetters = map[string]bool{"usesPostalCode": true, "isLandlocked": true, "isEuMember": true}
+	stringGetters = map[string]bool{}
+	numberGetters = map[string]bool{}
+	listGetters   = map[string]bool{}
 )
 
 func init() {
