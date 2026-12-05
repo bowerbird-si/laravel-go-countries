@@ -1,7 +1,10 @@
 // Package divisions holds the administrative divisions (states, provinces, regions) of the
-// countries in github.com/bowerbird-si/laravel-go-countries.
+// countries in github.com/bowerbird-si/laravel-go-countries. Lookup returns one country's divisions
+// by its ISO 3166-1 alpha-2 code, as PHP's Country::getDivisions() does, and Set.Get one division,
+// as Country::getDivision() does.
 //
-// Import it only where divisions are used: it adds about 0.25 MB to the binary.
+// Import it only where divisions are used: it adds about 0.25 MB to the binary. The guide's page
+// "Flags, boundaries and divisions" (docs/flags-geojson-divisions.md) has examples.
 package divisions
 
 import (

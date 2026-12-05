@@ -1,7 +1,9 @@
 // Package geojson holds the boundaries of the countries in github.com/bowerbird-si/laravel-go-countries
-// as GeoJSON.
+// as GeoJSON. Lookup returns one country's document by its ISO 3166-1 alpha-2 code, as PHP's
+// Country::getGeoJson() does.
 //
-// Import it only where boundaries are drawn: it adds about 2.9 MB to the binary.
+// Import it only where boundaries are drawn: it adds about 2.9 MB to the binary. The guide's page
+// "Flags, boundaries and divisions" (docs/flags-geojson-divisions.md) has examples.
 package geojson
 
 import (

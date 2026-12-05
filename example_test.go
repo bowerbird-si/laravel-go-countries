@@ -223,3 +223,29 @@ func ExampleCountry_With() {
 	// Cairo | Alexandria
 	// 1002450
 }
+
+// A country's currency, and the currencies of every country. CurrencyIn falls back to the first
+// currency, as PHP's getCurrency($code) does; Currencies().Get is the exact lookup.
+func ExampleCountry_currencies() {
+	eg, _ := countries.Lookup("eg")
+	pound := eg.Currency()
+	fmt.Println(pound.Code(), pound.Name(), pound.Numeric(), pound.MinorUnit())
+	fmt.Println(eg.CurrencyIn("usd").Code())
+	_, ok := eg.Currencies().Get("USD")
+	fmt.Println(ok)
+
+	ssp, _ := countries.LookupCurrency("ßp")
+	fmt.Println(ssp.Code(), ssp.Name())
+	// Output:
+	// EGP Egyptian Pound 818 2
+	// EGP
+	// false
+	// SSP South Sudanese Pound
+}
+
+// Valid is the check of the country validation rule, for code outside a form.
+func ExampleValid() {
+	fmt.Println(countries.Valid("Nl"), countries.Valid("nld"), countries.Valid("../nl"))
+	// Output:
+	// true false false
+}

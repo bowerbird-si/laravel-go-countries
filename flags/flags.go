@@ -1,6 +1,8 @@
 // Package flags holds the SVG flags of the countries in github.com/bowerbird-si/laravel-go-countries.
+// SVG returns one country's flag by its ISO 3166-1 alpha-2 code, as PHP's Country::getFlag() does.
 //
-// Import it only where flags are shown: it adds about 1.2 MB to the binary.
+// Import it only where flags are shown: it adds about 1.2 MB to the binary. The guide's page
+// "Flags, boundaries and divisions" (docs/flags-geojson-divisions.md) has examples.
 package flags
 
 import (

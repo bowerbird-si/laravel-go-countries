@@ -44,3 +44,15 @@ func ExampleCountry() {
 	// Output:
 	// 0
 }
+
+// Message replaces the default message. It may hold the framework's placeholders.
+func ExampleCountryRule_Message() {
+	form := struct {
+		Country string `json:"country"`
+	}{"Belgium"}
+	errs, _ := validation.Validate(context.Background(), &form,
+		rule.Field(&form.Country, rule.Required, countryrule.Country().Message("Pick a country for :attribute.")))
+	fmt.Println(errs.Messages("country"))
+	// Output:
+	// [Pick a country for country.]
+}

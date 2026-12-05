@@ -5,6 +5,14 @@
 // characters that is the code of a country or a currency, compared without regard to case. Like
 // every rule that is not a presence rule, Laravel for Go skips them for a value that is missing,
 // null or blank; add rule.Required when the field must be filled.
+//
+// A rule is a value placed on a field, so there is no service provider to register:
+//
+//	rule.Field(&f.Country, rule.Required, countryrule.Country()),
+//	rule.Field(&f.Currency, countryrule.Currency()),
+//
+// The failure messages are in English (CountryMessage, CurrencyMessage), and Message replaces them.
+// The guide's page "Validation" (docs/validation.md) shows the rules in a form and a route.
 package countryrule
 
 import (
