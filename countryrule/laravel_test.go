@@ -57,7 +57,12 @@ func TestRoute(t *testing.T) {
 	})
 
 	response := post(t, app, `/checkout`, `{"country":"eg","currency":"EGP"}`)
-	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"country":"Egypt","currency":"EGP"}` {
+	var answered map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &answered); err != nil {
+		t.Fatalf("a valid form: status %d, body %s: %v", response.Code, response.Body, err)
+	}
+	// The framework writes a map's keys in no fixed order, so the test compares the fields.
+	if response.Code != http.StatusOK || len(answered) != 2 || answered["country"] != "Egypt" || answered["currency"] != "EGP" {
 		t.Errorf("a valid form: status %d, body %s", response.Code, response.Body)
 	}
 
