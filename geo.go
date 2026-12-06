@@ -17,7 +17,8 @@ func (g Geo) Continent() string {
 	return ""
 }
 
-// Continents returns the continent by its two-letter code, such as "AF" for "Africa".
+// Continents returns the continent by its two-letter code, such as "AF" for "Africa": PHP's
+// geo.continent array, of which getContinent() returns the first value.
 func (g Geo) Continents() Map[string] { return stringMap(g.c.raw("geo.continent")) }
 
 // UsesPostalCode reports whether the country uses postal codes. PHP: usesPostalCode().

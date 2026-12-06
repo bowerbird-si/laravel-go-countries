@@ -1,7 +1,8 @@
 package countries
 
 // Tristate is a boolean the data may leave unset: a country's postal_code, landlocked and
-// eu_member are true, false or null.
+// eu_member are true, false or null, and PHP's usesPostalCode(), isLandlocked() and isEuMember()
+// return just that.
 //
 // The zero value is Unknown. Test it with True, False or Known; a Tristate does not convert to a
 // bool, so the null case cannot go unnoticed.

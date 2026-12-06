@@ -12,13 +12,13 @@ url = "https://github.com/rinvex/countries"
 [fixtures]
 # The fixtures come from their owner, another port of the same package. `scripts/kit parity sync`
 # copies them into `path` and copies the owner's count here; the owner's ability ids are shared.
-count = 6665
-source = "github.com/bowerbird-si/laravel-rust-countries@81356c29bfcf81966f26c8e9a98caddd685bca8a:conformance/fixtures"
+count = 7285
+source = "github.com/bowerbird-si/laravel-rust-countries@ae742a633e10f6bcacb5664d2e1974a58919052a:conformance/fixtures"
 path = "testdata/conformance"
 
 [parity]
 level = "full"
-verified = 2026-12-05
+verified = 2026-12-06
 
 # Test paths, in full:
 #   conformance_test.go     = the root package's conformance suite, one Test per fixture file
@@ -59,6 +59,17 @@ tests = [
     "conformance_test.go::TestConformanceLoader",
     "testdata/conformance/loader.json#country-traversal-translations-raw",
 ]
+
+[[ability]]
+id = "countries.loader.code_named_like_a_list"
+upstream = "CountryLoader::country('longlist', false), country('longlist') and country('shortlist')"
+status = "diverged"
+reason = "PHP reads resources/data/<code>.json, so country('longlist', false) returns the long list's 250 entries as one record, and country('longlist') throws that they miss the mandatory attributes. A code has two letters in the port: Lookup reports ErrInvalidCountry at once."
+tests = [
+    "conformance_test.go::TestConformanceLoader",
+    "testdata/conformance/loader.json#country-named-like-the-long-list-raw",
+]
+core = true
 
 [[ability]]
 id = "countries.loader.invalid_country"
@@ -248,7 +259,7 @@ tests = ["conformance_test.go::TestConformanceCountryByCode", "testdata/conforma
 id = "countries.country.get_native_names"
 upstream = "Country::getNativeNames()"
 status = "covered"
-tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:ch"]
+tests = ["conformance_test.go::TestConformanceGetters", "conformance_test.go::TestConformanceTranslationsAfterSet", "testdata/conformance/getters_country.jsonl#getters-country:ch", "testdata/conformance/country.json#country-translation-native-names-scalar"]
 
 [[ability]]
 id = "countries.country.get_demonym"
@@ -346,7 +357,9 @@ upstream = "Country::getTranslations()"
 status = "covered"
 tests = [
     "conformance_test.go::TestConformanceCountryTranslations",
+    "conformance_test.go::TestConformanceTranslationsAfterSet",
     "testdata/conformance/country.json#country-translations-ch",
+    "testdata/conformance/country.json#country-translations-sort-order",
     "countries_test.go::TestTranslations",
 ]
 
@@ -354,7 +367,12 @@ tests = [
 id = "countries.country.get_translation"
 upstream = "Country::getTranslation($languageCode = null)"
 status = "covered"
-tests = ["conformance_test.go::TestConformanceCountryTranslations", "testdata/conformance/country.json#country-translations-ch"]
+tests = [
+    "conformance_test.go::TestConformanceCountryTranslations",
+    "conformance_test.go::TestConformanceTranslationsAfterSet",
+    "testdata/conformance/country.json#country-translations-ch",
+    "testdata/conformance/country.json#country-translations-integer-native-keys",
+]
 
 [[ability]]
 id = "countries.country.get_geodata"

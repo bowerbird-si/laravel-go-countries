@@ -103,17 +103,3 @@ func (m *Map[V]) set(key string, value V) {
 	m.keys = append(m.keys, key)
 	m.vals = append(m.vals, value)
 }
-
-// sortKeys orders the pairs by key, as PHP's ksort does for string keys.
-func (m *Map[V]) sortKeys() {
-	index := make(map[string]int, len(m.keys))
-	for i, key := range m.keys {
-		index[key] = i
-	}
-	slices.Sort(m.keys)
-	vals := make([]V, len(m.keys))
-	for i, key := range m.keys {
-		vals[i] = m.vals[index[key]]
-	}
-	m.vals = vals
-}

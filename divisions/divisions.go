@@ -61,7 +61,8 @@ func Lookup(code string) (Set, error) {
 }
 
 // Set is a country's divisions by code, in the upstream file's order. For Iceland and Panama the
-// upstream file is a list, and the codes are "0", "1" and so on. The zero Set is empty.
+// upstream file is a list, and the codes are "0", "1" and so on. The zero Set is empty. PHP:
+// getDivisions() returns the array this holds, and getDivision($code) one element.
 type Set struct {
 	raw   any
 	keys  []string
@@ -115,7 +116,8 @@ func (s Set) MarshalJSON() ([]byte, error) {
 	return attr.Marshal(s.raw)
 }
 
-// Division is one administrative division. The zero value has nothing.
+// Division is one administrative division, one element of what PHP's getDivisions() returns. The
+// zero value has nothing.
 type Division struct {
 	name     string
 	altNames []string
@@ -132,25 +134,27 @@ func newDivision(value any) Division {
 	return d
 }
 
-// Name returns the division's name. Two divisions in the upstream data have a null name; they
-// return "".
+// Name returns the division's name, PHP's name of the division. Two divisions in the upstream data
+// have a null name; they return "".
 func (d Division) Name() string { return d.name }
 
 // IsZero reports whether d is the zero value, which is no division.
 func (d Division) IsZero() bool { return d.geo == nil && d.name == "" && d.altNames == nil }
 
-// AltNames returns other names of the division, such as ["Alexandria", "Alexandrie"].
+// AltNames returns other names of the division, such as ["Alexandria", "Alexandrie"]: PHP's alt_names.
 func (d Division) AltNames() []string { return slices.Clone(d.altNames) }
 
 // Latitude returns the latitude of the division's center in degrees, such as 31.2000924, and
-// whether the data has one. A few divisions have no center.
+// whether the data has one (PHP's geo.latitude). A few divisions have no center.
 func (d Division) Latitude() (float64, bool) { return d.coordinate("latitude") }
 
-// Longitude returns the longitude of the division's center in degrees, and whether the data has one.
+// Longitude returns the longitude of the division's center in degrees (PHP's geo.longitude), and
+// whether the data has one.
 func (d Division) Longitude() (float64, bool) { return d.coordinate("longitude") }
 
 // Bounds returns the bounding box of the division: the minimum latitude, the minimum longitude,
-// the maximum latitude and the maximum longitude in degrees, and whether the data has all four.
+// the maximum latitude and the maximum longitude in degrees (PHP's geo.min_latitude and the other
+// three), and whether the data has all four.
 func (d Division) Bounds() (minLat, minLon, maxLat, maxLon float64, ok bool) {
 	if minLat, ok = d.coordinate("min_latitude"); !ok {
 		return 0, 0, 0, 0, false

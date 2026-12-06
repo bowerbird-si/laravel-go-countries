@@ -7,7 +7,8 @@ import (
 )
 
 // Extra is the rest of a country's data: the codes assigned by other organizations and a few
-// classifications. The zero value returns what a country without the value returns.
+// classifications. The zero value returns what a country without the value returns. PHP has one
+// getter per field, and getExtra() returns the whole array.
 type Extra struct{ c Country }
 
 // GeonameID returns the GeoNames feature ID. PHP: getGeonameid().
@@ -117,16 +118,16 @@ func (v VATRates) MarshalJSON() ([]byte, error) {
 	return attr.Marshal(v.record)
 }
 
-// Standard returns the standard rate, such as 21.
+// Standard returns the standard rate, such as 21: the standard of PHP's vat_rates.
 func (v VATRates) Standard() float64 { return v.standard }
 
-// Reduced returns the reduced rates, such as [6, 12]; a country without any gives nil.
+// Reduced returns the reduced rates, such as [6, 12]; a country without any gives nil. PHP: reduced.
 func (v VATRates) Reduced() []float64 { return slices.Clone(v.reduced) }
 
-// SuperReduced returns the super-reduced rate, where there is one, and 0 otherwise.
+// SuperReduced returns the super-reduced rate, where there is one, and 0 otherwise. PHP: super_reduced.
 func (v VATRates) SuperReduced() float64 { return v.superReduced }
 
-// Parking returns the parking rate, where there is one, and 0 otherwise.
+// Parking returns the parking rate, where there is one, and 0 otherwise. PHP: parking.
 func (v VATRates) Parking() float64 { return v.parking }
 
 // text is a PHP getter declared as ?string: the string, or "" when the data holds null, nothing,

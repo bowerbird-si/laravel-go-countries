@@ -29,7 +29,8 @@ type Currency struct {
 	record      *attr.Object // a record that is not the four ISO 4217 fields with their usual types
 }
 
-// Code returns the three-letter ISO 4217 code, such as "EUR".
+// Code returns the three-letter ISO 4217 code, such as "EUR": the array key of PHP's currency
+// record, or its iso_4217_code field.
 func (c Currency) Code() string { return c.code }
 
 // String returns the code, or "" for the zero value.
@@ -38,7 +39,7 @@ func (c Currency) String() string { return c.code }
 // IsZero reports whether c is the zero value, which is no currency.
 func (c Currency) IsZero() bool { return c == Currency{} }
 
-// Name returns the currency's name, such as "Euro".
+// Name returns the currency's name, such as "Euro": PHP's iso_4217_name.
 func (c Currency) Name() string { return c.name }
 
 // Numeric returns the ISO 4217 numeric code as an integer, such as 978; write it as %03d for the
@@ -47,7 +48,8 @@ func (c Currency) Name() string { return c.name }
 // spelling.
 func (c Currency) Numeric() int { return c.numeric }
 
-// MinorUnit returns the number of decimal digits of the minor unit, such as 2 for cents.
+// MinorUnit returns the number of decimal digits of the minor unit, such as 2 for cents: PHP's
+// iso_4217_minor_unit.
 func (c Currency) MinorUnit() int { return c.minor }
 
 // MarshalJSON writes the record the data holds, under the upstream's names: null for the zero value,
@@ -144,7 +146,8 @@ func CurrencyCodes() []string {
 }
 
 // LookupCurrency returns the currency with the given ISO 4217 code, such as "EUR", "eur" or
-// "Eur". An unknown code gives an error that errors.Is reports as ErrInvalidCurrency.
+// "Eur". An unknown code gives an error that errors.Is reports as ErrInvalidCurrency. Go-only: PHP
+// has currencies(), the list, and no lookup by code.
 func LookupCurrency(code string) (Currency, error) {
 	loadCurrencies()
 	i, ok := codetable.CurrencyIndex(code)

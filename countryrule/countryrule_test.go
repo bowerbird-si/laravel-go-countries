@@ -100,8 +100,25 @@ func runRules(t *testing.T, name string, value any, given bool, rules ...validat
 }
 
 // The shared fixtures hold what PHP's validator answered for the two rules through Laravel's
-// validator with the package provider booted. PHP's rules are not implicit: Laravel runs them for
-// every submitted value but a blank one.
+// validator with the package provider booted. Laravel calls a rule for every submitted value but a
+// blank one, and blank is what trim() empties: a space, a tab, a newline, a carriage return, a NUL
+// and a vertical tab.
+//
+// Laravel for Go decides blank its own way: it skips the rule for a null and for every Unicode
+// white space, and runs it for a NUL. The form therefore answers differently from PHP's for the
+// inputs in portPasses, which the diverged rows countries.laravel.validation_country and
+// validation_currency record.
+var (
+	// skippedByPHP: Laravel never called its rule for the value.
+	skippedByPHP = map[string]bool{"empty": true, "blank": true, "nul": true, "tab": true, "vertical-tab": true, "carriage-return": true}
+	// portPasses: whether the port's form passes the value, where PHP's validator decides by trim().
+	portPasses = map[string]bool{
+		"missing": true, "empty": true, "blank": true, "null": true,
+		"nul": false, "tab": true, "vertical-tab": true, "form-feed": true, "carriage-return": true,
+		"nbsp": true, "em-space": true, "ideographic-space": true, "zero-width-space": false,
+	}
+)
+
 func TestConformanceValidation(t *testing.T) {
 	doc := fixtures.Object(t, fixtures.Tree(t, fixtures.Read(t, fixturesDir, "validation.json")))
 	defaultMessage := map[string]string{"country": countryrule.CountryMessage, "currency": countryrule.CurrencyMessage}
@@ -113,8 +130,8 @@ func TestConformanceValidation(t *testing.T) {
 			validated = countryrule.Currency()
 		}
 		cases := section(t, fixtures.Object(t, fixtures.Get(doc, "rules")), name)
-		if len(cases) != 28 {
-			t.Fatalf("%s has %d cases; this runner expects 28", name, len(cases))
+		if len(cases) != 37 {
+			t.Fatalf("%s has %d cases; this runner expects 37", name, len(cases))
 		}
 		for _, c := range cases {
 			id := text(fixtures.Get(c, "id"))
@@ -123,39 +140,33 @@ func TestConformanceValidation(t *testing.T) {
 			t.Run(id, func(t *testing.T) {
 				suffix := strings.TrimPrefix(id, "validation-"+name+"-")
 				var errs validation.Errors
-				switch suffix {
-				case "missing":
+				if suffix == "missing" {
 					errs = runRules(t, name, nil, false, validated)
-				default:
+				} else {
 					errs = runRules(t, name, fixtures.Go(value), true, validated)
 				}
 				fails := len(errs.Messages(name)) != 0
-				switch suffix {
-				case "empty", "blank", "missing":
-					// Laravel never calls the rule for these, so the form passes, as PHP's does.
-					if fails || !passes {
-						t.Errorf("the form gives %v; PHP passes = %v", errs, passes)
+				if want, lifecycle := portPasses[suffix]; lifecycle {
+					// A value the validator decides about before the rule runs.
+					if fails == want {
+						t.Errorf("%s = %s: the form fails = %v; the port is documented to pass = %v (PHP passes = %v)", name, fixtures.Show(value), fails, want, passes)
 					}
-				case "null":
-					// A submitted null fails in PHP, whose validator hands it to the rule. Laravel for
-					// Go skips a null for every rule that is not a presence rule, so the form passes.
-					if fails || passes {
-						t.Errorf("a submitted null: the form gives %v; PHP fails, and the port documents that it passes", errs)
-					}
-				default:
-					if fails == passes {
-						t.Errorf("%s %s: the form fails = %v; PHP %s", name, fixtures.Show(value), fails, map[bool]string{true: "passes", false: "fails"}[passes])
-					}
+				} else if fails == passes {
+					t.Errorf("%s %s: the form fails = %v; PHP %s", name, fixtures.Show(value), fails, map[bool]string{true: "passes", false: "fails"}[passes])
 				}
-				if suffix == "missing" || suffix == "empty" || suffix == "blank" {
+				if suffix == "missing" {
 					return
 				}
-				// Called with PHP's value, the rule itself answers as PHP's rule does.
+				// Called with PHP's value, the rule itself fails every value but a code, as PHP's
+				// rule does where Laravel called it.
 				err := validated.Validate(t.Context(), validation.Field{Path: name, Value: fixtures.Go(value), Present: true})
 				var failure *validation.Failure
 				failed := errors.As(err, &failure)
-				if failed == passes || (err != nil && !failed) {
-					t.Fatalf("%s %s: the rule fails = %v (%v); PHP %s", name, fixtures.Show(value), failed, err, map[bool]string{true: "passes", false: "fails"}[passes])
+				if err != nil && !failed {
+					t.Fatalf("%s %s: the rule gives %v", name, fixtures.Show(value), err)
+				}
+				if failed == passes && !skippedByPHP[suffix] {
+					t.Fatalf("%s %s: the rule fails = %v; PHP %s", name, fixtures.Show(value), failed, map[bool]string{true: "passes", false: "fails"}[passes])
 				}
 				if !passes && (failure.Rule != name || failure.Message != defaultMessage[name]) {
 					t.Errorf("the failure is %q with %q; want rule %q and the default message", failure.Rule, failure.Message, name)

@@ -7,7 +7,7 @@ import (
 
 // Dialling is a country's telephone dialling data. The name keeps the upstream's British spelling,
 // which the data key dialling uses as well. The zero value returns what a country without the
-// value returns.
+// value returns. PHP has one getter per field; each method names its own.
 type Dialling struct{ c Country }
 
 // CallingCode returns the first country calling code, without the plus, such as "20". PHP:

@@ -18,8 +18,9 @@ type record struct {
 	translations atomic.Pointer[Map[Translation]]
 }
 
-// Country is one country's data. The zero value is an absent country: IsZero reports true and every
-// getter returns what a country without the value returns.
+// Country is one country's data, as PHP's Country object holds one record. The zero value is an
+// absent country: IsZero reports true and every getter returns what a country without the value
+// returns.
 //
 // Getters return zero values when the data has none: "" for a string, 0 for a number, nil for a
 // slice and a zero struct for Currency, VATRates and Translation. Get tells a value that is absent
@@ -170,6 +171,11 @@ func (c Country) Languages() Map[string] { return stringMap(c.raw("languages")) 
 // Translations returns the country's common and official names by ISO 639-3 code, sorted by code:
 // the upstream translation file, overridden by the native names, overridden by the English names.
 // PHP: getTranslations().
+//
+// The merge and the sort follow PHP's array_merge() and ksort() also for native names the
+// application set with integer keys: those are numbered from 0 in order of appearance and sort
+// before the rest. PHP throws a TypeError when name.native holds something that is not an array;
+// the port then gives no translations.
 func (c Country) Translations() Map[Translation] {
 	if c.rec == nil {
 		return Map[Translation]{}
@@ -177,36 +183,29 @@ func (c Country) Translations() Map[Translation] {
 	if cached := c.rec.translations.Load(); cached != nil {
 		return *cached
 	}
-	merged := Map[Translation]{}
-	merge := func(names any) {
-		attr.Each(names, func(key string, value any) bool {
-			if entry, ok := value.(*attr.Object); ok {
-				merged.set(key, Translation{
-					common:   asString(entryValue(entry, "common")),
-					official: asString(entryValue(entry, "official")),
-				})
-			}
-			return true
-		})
+	natives := c.raw("name.native")
+	if natives != nil && !attr.IsArray(natives) {
+		return Map[Translation]{}
 	}
+	merged := &phpArray{}
 	// The file is named after the code in lower case, as PHP names it; a country without one has none.
 	if alpha := c.Alpha2(); alpha != "" {
 		if data, err := translationFiles.Open(codetable.Lower(alpha) + ".json"); err == nil {
 			if file, err := attr.ParseValue(data); err == nil {
-				merge(file)
+				merged.merge(file)
 			}
 		}
 	}
-	merge(c.raw("name.native"))
+	merged.merge(natives)
 	english := attr.New()
 	english.Set("common", c.Name())
 	english.Set("official", c.OfficialName())
 	names := attr.New()
 	names.Set("eng", english)
-	merge(names)
-	merged.sortKeys()
-	c.rec.translations.Store(&merged)
-	return merged
+	merged.merge(names)
+	sorted := merged.sorted()
+	c.rec.translations.Store(&sorted)
+	return sorted
 }
 
 // Translation returns the names in the first language of Translations. PHP: getTranslation().
@@ -214,12 +213,12 @@ func (c Country) Translation() Translation { return c.TranslationIn("") }
 
 // TranslationIn returns the names in the language whose ISO 639-3 code is lang, spelled exactly as
 // in the data ("eng", not "ENG"), or those of the first language in sorted order when lang is
-// empty or has no translation. PHP: getTranslation($languageCode), which compares the code
-// case-sensitively as well. For an exact lookup, use Translations().Get.
+// empty, holds no translation or holds a null one. PHP: getTranslation($languageCode), which
+// compares the code case-sensitively as well. For an exact lookup, use Translations().Get.
 func (c Country) TranslationIn(lang string) Translation {
 	all := c.Translations()
 	if phpcmp.Truthy(lang) {
-		if t, ok := all.Get(lang); ok {
+		if t, ok := all.Get(lang); ok && !t.IsZero() {
 			return t
 		}
 	}
@@ -288,14 +287,16 @@ func (c Country) Currencies() Map[Currency] {
 	return m
 }
 
-// Geo returns the geographic data.
+// Geo returns the geographic data, grouped under one name in the port where PHP has one getter per
+// field; each method names its PHP getter.
 func (c Country) Geo() Geo { return Geo{c: c} }
 
 // Dialling returns the telephone dialling data. The name keeps the upstream's British spelling,
-// which the data key dialling uses as well.
+// which the data key dialling uses as well. Each method names its PHP getter.
 func (c Country) Dialling() Dialling { return Dialling{c: c} }
 
-// Extra returns the codes and classifications that are neither geography nor dialling.
+// Extra returns the codes and classifications that are neither geography nor dialling. Each method
+// names its PHP getter.
 func (c Country) Extra() Extra { return Extra{c: c} }
 
 // Get returns the attribute at the dotted path key as a fresh copy in plain Go values, and whether

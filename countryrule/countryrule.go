@@ -36,7 +36,7 @@ const (
 // of a country, such as "NL", "nl" or "Nl". The zero value is ready to use; Country returns it.
 type CountryRule struct{ message string }
 
-// Country returns the `country` rule.
+// Country returns the `country` rule, the one PHP's provider registers by that name.
 func Country() CountryRule { return CountryRule{} }
 
 // Message returns a rule that fails with text instead of CountryMessage. The text may hold the
@@ -55,7 +55,7 @@ func (r CountryRule) Validate(_ context.Context, field validation.Field) error {
 // currency, such as "EUR", "eur" or "Eur". The zero value is ready to use.
 type CurrencyRule struct{ message string }
 
-// Currency returns the `currency` rule.
+// Currency returns the `currency` rule, the one PHP's provider registers by that name.
 func Currency() CurrencyRule { return CurrencyRule{} }
 
 // Message returns a rule that fails with text instead of CurrencyMessage.
