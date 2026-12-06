@@ -12,8 +12,8 @@ url = "https://github.com/rinvex/countries"
 [fixtures]
 # The fixtures come from their owner, another port of the same package. `scripts/kit parity sync`
 # copies them into `path` and copies the owner's count here; the owner's ability ids are shared.
-count = 0
-source = "github.com/bowerbird-si/laravel-rust-countries@eda9498a7852175db27b04da1a9ac96a42f99c38:conformance/fixtures"
+count = 6665
+source = "github.com/bowerbird-si/laravel-rust-countries@81356c29bfcf81966f26c8e9a98caddd685bca8a:conformance/fixtures"
 path = "testdata/conformance"
 
 [parity]
