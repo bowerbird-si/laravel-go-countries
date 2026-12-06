@@ -1,9 +1,688 @@
-package countries
+package countries_test
 
-import "testing"
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
 
-func TestVersion(t *testing.T) {
-	if Version == "" {
-		t.Fatal("Version is empty")
+	"github.com/bowerbird-si/laravel-go-countries"
+)
+
+// egypt is the country the upstream README documents value by value.
+func egypt(t *testing.T) countries.Country {
+	t.Helper()
+	c, err := countries.Lookup("eg")
+	if err != nil {
+		t.Fatal(err)
 	}
+	return c
+}
+
+func TestLookupIgnoresCase(t *testing.T) {
+	for _, code := range []string{"eg", "EG", "Eg", "eG"} {
+		if c, err := countries.Lookup(code); err != nil || c.Alpha2() != "EG" {
+			t.Errorf("Lookup(%q) = %v, %v", code, c, err)
+		}
+	}
+	// PHP's mb_strtolower maps the Kelvin sign to k.
+	if c, err := countries.Lookup("\u212ae"); err != nil || c.Alpha2() != "KE" {
+		t.Errorf("Lookup(Kelvin sign + e) = %v, %v", c, err)
+	}
+	for _, code := range []string{"", "xx", "usa", "u", "e g", "eg ", "İt", "İT", "ｅｇ", "longlist", "shortlist", "../data/longlist", "eg/../eg", ".", "eg.json"} {
+		c, err := countries.Lookup(code)
+		if !errors.Is(err, countries.ErrInvalidCountry) || !c.IsZero() {
+			t.Errorf("Lookup(%q) = %v, %v; want ErrInvalidCountry and the zero value", code, c, err)
+		}
+		if countries.Valid(code) {
+			t.Errorf("Valid(%q) = true", code)
+		}
+	}
+	if !countries.Valid("nl") || !countries.Valid("NL") {
+		t.Error("Valid(nl) = false")
+	}
+}
+
+func TestLookupAndAllHoldSeparateRecords(t *testing.T) {
+	// Five countries differ between their own file and the long list. PHP keeps both, and so does the port.
+	var listNL, listLB, listSG, listAQ countries.Country
+	for _, c := range countries.All() {
+		switch c.Alpha2() {
+		case "NL":
+			listNL = c
+		case "LB":
+			listLB = c
+		case "SG":
+			listSG = c
+		case "AQ":
+			listAQ = c
+		}
+	}
+	nl, _ := countries.Lookup("nl")
+	lb, _ := countries.Lookup("lb")
+	sg, _ := countries.Lookup("sg")
+	aq, _ := countries.Lookup("aq")
+	if got, want := nl.Extra().VATRates().Reduced(), []float64{9}; !reflect.DeepEqual(got, want) || !reflect.DeepEqual(listNL.Extra().VATRates().Reduced(), []float64{6}) {
+		t.Errorf("Netherlands reduced VAT: file %v, long list %v; want [9] and [6]", got, listNL.Extra().VATRates().Reduced())
+	}
+	if lb.Extra().IOC() != "LBN" || listLB.Extra().IOC() != "LIB" || sg.Extra().IOC() != "SGP" || listSG.Extra().IOC() != "SIN" {
+		t.Errorf("IOC codes: Lebanon %q / %q, Singapore %q / %q (file / long list)", lb.Extra().IOC(), listLB.Extra().IOC(), sg.Extra().IOC(), listSG.Extra().IOC())
+	}
+	if v, ok := aq.Get("currency"); ok {
+		t.Errorf(`Antarctica's file holds currency: null; Get("currency") = %#v, %v`, v, ok)
+	}
+	if v, ok := listAQ.Get("currency"); !ok || len(v.([]any)) != 0 {
+		t.Errorf(`Antarctica in the long list holds currency: []; Get("currency") = %#v, %v`, v, ok)
+	}
+	mv, _ := countries.Lookup("mv")
+	if v, ok := mv.Get("extra.data_protection"); !ok || v != false {
+		t.Errorf(`Maldives data_protection from its file = %#v, %v; want false`, v, ok)
+	}
+	if mv.Extra().DataProtection() != "" {
+		t.Errorf("Maldives DataProtection = %q; PHP returns the boolean false there, the port reports no regime", mv.Extra().DataProtection())
+	}
+}
+
+func TestEgyptMatchesTheUpstreamDocumentation(t *testing.T) {
+	eg := egypt(t)
+	checks := []struct {
+		name string
+		got  any
+		want any
+	}{
+		{"name", eg.Name(), "Egypt"},
+		{"string", eg.String(), "Egypt"},
+		{"official name", eg.OfficialName(), "Arab Republic of Egypt"},
+		{"native name", eg.NativeName(), "مصر"},
+		{"native official name", eg.NativeOfficialName(), "جمهورية مصر العربية"},
+		{"alpha-2", eg.Alpha2(), "EG"},
+		{"alpha-3", eg.Alpha3(), "EGY"},
+		{"numeric", eg.NumericCode(), "818"},
+		{"demonym", eg.Demonym(), "Egyptian"},
+		{"capital", eg.Capital(), "Cairo"},
+		{"tld", eg.TLD(), ".eg"},
+		{"tlds", eg.TLDs(), []string{".eg", ".مصر"}},
+		{"alt spellings", eg.AltSpellings(), []string{"EG", "Arab Republic of Egypt"}},
+		{"language", eg.Language(), "Arabic"},
+		{"languages", eg.Languages().Keys(), []string{"ara"}},
+		{"continent", eg.Geo().Continent(), "Africa"},
+		{"continents", eg.Geo().Continents().Keys(), []string{"AF"}},
+		{"postal code", eg.Geo().UsesPostalCode(), countries.True},
+		{"latitude", eg.Geo().Latitude(), "27 00 N"},
+		{"longitude", eg.Geo().Longitude(), "30 00 E"},
+		{"latitude desc", eg.Geo().LatitudeDesc(), "26.756103515625"},
+		{"longitude desc", eg.Geo().LongitudeDesc(), "29.86229705810547"},
+		{"max latitude", eg.Geo().MaxLatitude(), "31.916667"},
+		{"max longitude", eg.Geo().MaxLongitude(), "36.333333"},
+		{"min latitude", eg.Geo().MinLatitude(), "20.383333"},
+		{"min longitude", eg.Geo().MinLongitude(), "24.7"},
+		{"area", eg.Geo().Area(), float64(1002450)},
+		{"region", eg.Geo().Region(), "Africa"},
+		{"subregion", eg.Geo().Subregion(), "Northern Africa"},
+		{"world region", eg.Geo().WorldRegion(), "EMEA"},
+		{"region code", eg.Geo().RegionCode(), "002"},
+		{"subregion code", eg.Geo().SubregionCode(), "015"},
+		{"landlocked", eg.Geo().Landlocked(), countries.False},
+		{"borders", eg.Geo().Borders(), []string{"ISR", "LBY", "SDN"}},
+		{"independence", eg.Geo().Independence(), "Yes"},
+		{"calling code", eg.Dialling().CallingCode(), "20"},
+		{"calling codes", eg.Dialling().CallingCodes(), []string{"20"}},
+		{"national prefix", eg.Dialling().NationalPrefix(), "0"},
+		{"national number length", eg.Dialling().NationalNumberLength(), 9},
+		{"national number lengths", eg.Dialling().NationalNumberLengths(), []int{9}},
+		{"destination code length", eg.Dialling().NationalDestinationCodeLength(), 2},
+		{"destination code lengths", eg.Dialling().NationalDestinationCodeLengths(), []int{2}},
+		{"international prefix", eg.Dialling().InternationalPrefix(), "00"},
+		{"geoname id", eg.Extra().GeonameID(), 357994},
+		{"edgar", eg.Extra().EDGAR(), "H2"},
+		{"itu", eg.Extra().ITU(), "EGY"},
+		{"marc", eg.Extra().MARC(), "ua"},
+		{"wmo", eg.Extra().WMO(), "EG"},
+		{"ds", eg.Extra().DS(), "ET"},
+		{"fifa", eg.Extra().FIFA(), "EGY"},
+		{"fips", eg.Extra().FIPS(), "EG"},
+		{"gaul", eg.Extra().GAUL(), 40765},
+		{"ioc", eg.Extra().IOC(), "EGY"},
+		{"cowc", eg.Extra().COWC(), "EGY"},
+		{"cown", eg.Extra().COWN(), 651},
+		{"fao", eg.Extra().FAO(), 59},
+		{"imf", eg.Extra().IMF(), 469},
+		{"ar5", eg.Extra().AR5(), "MAF"},
+		{"address format", eg.Extra().AddressFormat(), "{{recipient}}\n{{street}}\n{{postalcode}} {{city}}\n{{country}}"},
+		{"eu member", eg.Extra().EUMember(), countries.Unknown},
+		{"vat rates", eg.Extra().VATRates().IsZero(), true},
+		{"data protection", eg.Extra().DataProtection(), "Other"},
+		{"emoji", eg.Emoji(), "🇪🇬"},
+		{"currency code", eg.Currency().Code(), "EGP"},
+		{"currency name", eg.Currency().Name(), "Egyptian Pound"},
+		{"currency numeric", eg.Currency().Numeric(), 818},
+		{"currency minor unit", eg.Currency().MinorUnit(), 2},
+		{"currencies", eg.Currencies().Keys(), []string{"EGP"}},
+		{"timezones", eg.Timezones(), []string{"Africa/Cairo"}},
+		{"locales", eg.Locales(), []string{"ar_EG"}},
+	}
+	for _, check := range checks {
+		if !reflect.DeepEqual(check.got, check.want) {
+			t.Errorf("%s = %#v, want %#v", check.name, check.got, check.want)
+		}
+	}
+}
+
+func TestNamesAndLanguagesWithACode(t *testing.T) {
+	ch, _ := countries.Lookup("CH")
+	for _, c := range []struct{ got, want string }{
+		{ch.NativeNameIn("gsw"), "Schweiz"}, {ch.NativeNameIn("GSW"), "Schweiz"}, {ch.NativeNameIn("deu"), "Suisse"},
+		{ch.NativeName(), "Suisse"}, {ch.NativeNameIn(""), "Suisse"},
+		{ch.NativeOfficialNameIn("ita"), "Confederazione Svizzera"}, {ch.NativeOfficialNameIn("ITA"), "Confederazione Svizzera"},
+		{ch.NativeOfficialName(), "Confédération suisse"},
+		{ch.LanguageIn("roh"), "Romansh"}, {ch.LanguageIn("ROH"), "Romansh"}, {ch.LanguageIn("deu"), "French"},
+		{ch.Language(), "French"}, {ch.LanguageIn(""), "French"},
+	} {
+		if c.got != c.want {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
+	}
+	// German is "gsw" here, and the first native language is French; "deu" is no Swiss language, so it falls back.
+	if keys := ch.NativeNames().Keys(); !reflect.DeepEqual(keys, []string{"fra", "gsw", "ita", "roh"}) {
+		t.Errorf("Swiss native names keyed %v", keys)
+	}
+	if keys := ch.Languages().Keys(); !reflect.DeepEqual(keys, []string{"fra", "gsw", "ita", "roh"}) {
+		t.Errorf("Swiss languages keyed %v", keys)
+	}
+	if _, ok := ch.Languages().Get("GSW"); ok {
+		t.Error(`Languages().Get("GSW") found a language: the exact lookup is case-sensitive`)
+	}
+	if name, ok := ch.Languages().Get("gsw"); !ok || name != "Swiss German" {
+		t.Errorf(`Languages().Get("gsw") = %q, %v`, name, ok)
+	}
+	be, _ := countries.Lookup("be")
+	if c := be.CurrencyIn("usd"); c.Code() != "EUR" {
+		t.Errorf(`Belgium's CurrencyIn("usd") = %q: PHP falls back to the first currency`, c.Code())
+	}
+	if c := be.CurrencyIn("eUr"); c.Code() != "EUR" || c.MinorUnit() != 2 {
+		t.Errorf(`Belgium's CurrencyIn("eUr") = code %q, minor unit %d`, c.Code(), c.MinorUnit())
+	}
+	if _, ok := be.Currencies().Get("usd"); ok {
+		t.Error(`Belgium has a currency "usd"`)
+	}
+}
+
+func TestTranslations(t *testing.T) {
+	eg := egypt(t)
+	keys := eg.Translations().Keys()
+	if want := []string{"ara", "cym", "deu", "eng", "fin", "fra", "hrv", "ita", "jpn", "nld", "por", "rus", "spa"}; !reflect.DeepEqual(keys, want) {
+		t.Errorf("Egypt's translation keys = %v, want %v", keys, want)
+	}
+	if ara, _ := eg.Translations().Get("ara"); ara.Common() != "مصر" || ara.Official() != "جمهورية مصر العربية" {
+		t.Errorf("ara = %v: the native names override the translation file", ara)
+	}
+	// PHP compares the code case-sensitively: "ENG" is not a key, so the first sorted entry answers.
+	if got := eg.TranslationIn("ENG"); got.Common() != "مصر" {
+		t.Errorf(`TranslationIn("ENG") = %v, want the first sorted entry (ara) as PHP answers`, got)
+	}
+	if eng := eg.TranslationIn("eng"); eng.Common() != "Egypt" || eng.Official() != "Arab Republic of Egypt" {
+		t.Errorf(`TranslationIn("eng") = %v`, eng)
+	}
+	if got := eg.Translation(); got != eg.TranslationIn("ara") {
+		t.Errorf("Translation() = %v, want the first sorted entry", got)
+	}
+	if got, ok := eg.Translations().Get("ENG"); ok || got != (countries.Translation{}) {
+		t.Errorf(`Translations().Get("ENG") = %v, %v; want the zero value and false`, got, ok)
+	}
+	if tr := (countries.Country{}).TranslationIn("eng"); tr != (countries.Translation{}) {
+		t.Error("the zero value has a translation")
+	}
+	b, _ := json.Marshal(eg.Translations())
+	if !strings.HasPrefix(string(b), `{"ara":{"common":"مصر","official":"جمهورية مصر العربية"},"cym":`) {
+		t.Errorf("Translations JSON = %.80s", b)
+	}
+}
+
+func TestGettersWherePHPThrows(t *testing.T) {
+	us, _ := countries.Lookup("us")
+	if us.Extra().EDGAR() != "" {
+		t.Errorf("US EDGAR = %q: the data holds the integer 0, which makes PHP's getter throw", us.Extra().EDGAR())
+	}
+	if v, ok := us.Get("extra.edgar"); !ok || v != int64(0) {
+		t.Errorf(`Get("extra.edgar") = %#v, %v: Get keeps the integer`, v, ok)
+	}
+	va, _ := countries.Lookup("va")
+	if va.Geo().Area() != 0.44 {
+		t.Errorf("Vatican area = %v, want 0.44: PHP's integer getter throws for it", va.Geo().Area())
+	}
+	xk, _ := countries.Lookup("xk")
+	if xk.Dialling().NationalNumberLength() != 0 || xk.Dialling().NationalDestinationCodeLength() != 0 {
+		t.Error("Kosovo has no national number lengths; PHP's singular getters throw for the null")
+	}
+	for _, code := range []string{"gl", "ng", "za"} {
+		c, _ := countries.Lookup(code)
+		if c.Dialling().InternationalPrefix() != "" {
+			t.Errorf("%s international prefix = %q: the data holds the integer 0", code, c.Dialling().InternationalPrefix())
+		}
+	}
+	ss, _ := countries.Lookup("ss")
+	if ss.Dialling().InternationalPrefix() != "0" {
+		t.Errorf("South Sudan international prefix = %q, want the string \"0\"", ss.Dialling().InternationalPrefix())
+	}
+	tl, _ := countries.Lookup("tl")
+	if tl.Dialling().InternationalPrefix() != "None" {
+		t.Errorf("Timor-Leste international prefix = %q, want the string \"None\" the data holds", tl.Dialling().InternationalPrefix())
+	}
+}
+
+func TestTristate(t *testing.T) {
+	if countries.Unknown.Known() || countries.Unknown.True() || countries.Unknown.False() || countries.Unknown.String() != "" || !countries.Unknown.IsZero() {
+		t.Error("Unknown behaves like a known value")
+	}
+	if !countries.True.Known() || !countries.True.True() || countries.True.False() || countries.True.String() != "true" || countries.True.IsZero() {
+		t.Error("True behaves wrong")
+	}
+	if !countries.False.Known() || countries.False.True() || !countries.False.False() || countries.False.String() != "false" {
+		t.Error("False behaves wrong")
+	}
+	for v, want := range map[countries.Tristate]string{countries.Unknown: "null", countries.True: "true", countries.False: "false"} {
+		b, _ := json.Marshal(v)
+		if string(b) != want {
+			t.Errorf("json of %v = %s, want %s", v, b, want)
+		}
+	}
+	gb, _ := countries.Lookup("gb")
+	fr, _ := countries.Lookup("fr")
+	if gb.Extra().EUMember() != countries.False || fr.Extra().EUMember() != countries.True || egypt(t).Extra().EUMember() != countries.Unknown {
+		t.Error("EU membership: GB false, FR true, EG unknown")
+	}
+	bq, _ := countries.Lookup("bq")
+	ch, _ := countries.Lookup("ch")
+	if bq.Geo().Landlocked() != countries.Unknown || egypt(t).Geo().Landlocked() != countries.False || ch.Geo().Landlocked() != countries.True {
+		t.Error("Landlocked: BQ unknown, EG false, CH true")
+	}
+	if xk, _ := countries.Lookup("xk"); xk.Geo().UsesPostalCode() != countries.Unknown {
+		t.Error("Kosovo postal code is unknown")
+	}
+}
+
+func TestGet(t *testing.T) {
+	eg := egypt(t)
+	if v, ok := eg.Get("geo.continent.AF"); !ok || v != "Africa" {
+		t.Errorf(`Get("geo.continent.AF") = %#v, %v`, v, ok)
+	}
+	if v, ok := eg.Get("dialling.calling_code.0"); !ok || v != "20" {
+		t.Errorf(`Get("dialling.calling_code.0") = %#v, %v`, v, ok)
+	}
+	if v, ok := eg.Get("extra.eu_member"); !ok || v != nil {
+		t.Errorf(`Get("extra.eu_member") = %#v, %v, want a null that is found`, v, ok)
+	}
+	if v, ok := eg.Get("does.not.exist"); ok || v != nil {
+		t.Errorf(`Get("does.not.exist") = %#v, %v, want not found`, v, ok)
+	}
+	if v, ok := eg.Get("geo"); !ok || reflect.TypeOf(v).Kind() != reflect.Map {
+		t.Errorf(`Get("geo") = %T, %v`, v, ok)
+	}
+	if v, ok := eg.Get(""); ok {
+		t.Errorf(`Get("") = %#v, %v; want not found`, v, ok)
+	}
+	if v, ok := eg.Get("geo.area"); !ok || v != int64(1002450) {
+		t.Errorf(`Get("geo.area") = %#v, %v: an int stays an int`, v, ok)
+	}
+	// A returned value is a copy: changing it leaves the record alone.
+	v, _ := eg.Get("geo.borders")
+	v.([]any)[0] = "changed"
+	if eg.Geo().Borders()[0] != "ISR" {
+		t.Error("a change through Get reached the record")
+	}
+	var zero countries.Country
+	if v, ok := zero.Get("name"); ok || v != nil || zero.Attributes() != nil {
+		t.Errorf("the zero value has attributes: %#v, %v", v, ok)
+	}
+}
+
+func TestNew(t *testing.T) {
+	attrs := map[string]any{
+		"name":               map[string]any{"common": "Testland", "official": "Republic of Testland", "native": map[string]any{"eng": map[string]any{"common": "Testland", "official": "Republic of Testland"}}},
+		"iso_3166_1_alpha2":  "ZZ",
+		"iso_3166_1_alpha3":  "TST",
+		"iso_3166_1_numeric": "900",
+		"capital":            "Test City",
+		"geo":                map[string]any{"area": 12, "borders": []string{}},
+	}
+	c, err := countries.New(attrs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Name() != "Testland" || c.Alpha2() != "ZZ" || c.NumericCode() != "900" || c.Geo().Area() != 12 || c.Geo().Borders() == nil || len(c.Geo().Borders()) != 0 {
+		t.Errorf("New: %q %q %q area %v borders %#v", c.Name(), c.Alpha2(), c.NumericCode(), c.Geo().Area(), c.Geo().Borders())
+	}
+	if tz, loc := c.Timezones(), c.Locales(); tz == nil || len(tz) != 0 || loc == nil || len(loc) != 0 {
+		t.Error("A country coded ZZ has no time zones or locales; PHP gives [] for a code it does not know")
+	}
+	if data, _ := json.Marshal(c); !strings.HasPrefix(string(data), `{"capital":"Test City","geo":{"area":12,"borders":[]},"iso_3166_1_alpha2":"ZZ"`) {
+		t.Errorf("New sorts the keys of a Go map: %s", data)
+	}
+	// PHP finds no time zones or locales for a code that is not spelled as the data spells them.
+	for _, code := range []string{"us", "AA"} {
+		custom, err := countries.New(map[string]any{
+			"name": "Testland", "official_name": "Republic of Testland", "native_name": "Testland", "native_official_name": "Republic of Testland",
+			"iso_3166_1_alpha2": code, "iso_3166_1_alpha3": "TST",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tz, loc := custom.Timezones(), custom.Locales(); tz == nil || len(tz) != 0 || loc == nil || len(loc) != 0 {
+			t.Errorf("custom country %q: time zones %#v, locales %#v", code, tz, loc)
+		}
+	}
+	upper, _ := countries.New(map[string]any{
+		"name": "Testland", "official_name": "Republic of Testland", "native_name": "Testland", "native_official_name": "Republic of Testland",
+		"iso_3166_1_alpha2": "US", "iso_3166_1_alpha3": "TST",
+	})
+	if len(upper.Timezones()) == 0 || len(upper.Locales()) == 0 {
+		t.Error("a custom country coded US has the time zones and locales of the United States, as PHP's getLocales finds them")
+	}
+	// PHP's constructor check: each of the six mandatory getters must return something empty() rejects.
+	for name, attrs := range map[string]map[string]any{
+		"no name":        {"name": map[string]any{"official": "x"}, "iso_3166_1_alpha2": "ZZ", "iso_3166_1_alpha3": "ZZZ"},
+		"name 0":         {"name": map[string]any{"common": "0"}, "iso_3166_1_alpha2": "ZZ", "iso_3166_1_alpha3": "ZZZ"},
+		"empty official": {"name": "x", "official_name": "", "native_name": "x", "native_official_name": "x", "iso_3166_1_alpha2": "ZZ", "iso_3166_1_alpha3": "ZZZ"},
+		"no alpha-3":     {"name": "x", "official_name": "x", "native_name": "x", "native_official_name": "x", "iso_3166_1_alpha2": "ZZ"},
+	} {
+		if _, err := countries.New(attrs); !errors.Is(err, countries.ErrMissingAttributes) {
+			t.Errorf("New with %s: %v, want ErrMissingAttributes", name, err)
+		}
+	}
+	if _, err := countries.New(nil); !errors.Is(err, countries.ErrMissingAttributes) {
+		t.Errorf("New(nil) = %v", err)
+	}
+	if _, err := countries.New(map[string]any{"name": make(chan int)}); !errors.Is(err, countries.ErrInvalidValue) {
+		t.Errorf("New with a channel = %v, want ErrInvalidValue", err)
+	}
+}
+
+func TestWithCopies(t *testing.T) {
+	eg := egypt(t)
+	copied, err := eg.With("capital", "Alexandria")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copied.Capital() != "Alexandria" || eg.Capital() != "Cairo" {
+		t.Errorf("With: copy %q, original %q", copied.Capital(), eg.Capital())
+	}
+	// The key is taken literally, as PHP's set() takes it: "geo.area" is a new top-level attribute that
+	// Get and the getters read before the path geo → area, so it shadows the nested area for both.
+	shadowed, err := eg.With("geo.area", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := shadowed.Get("geo.area"); v != int64(1) {
+		t.Errorf(`With("geo.area", 1): Get("geo.area") = %#v`, v)
+	}
+	if shadowed.Geo().Area() != 1 {
+		t.Errorf(`With("geo.area", 1): Area = %v, want 1: the literal key shadows the path, as after PHP's set()`, shadowed.Geo().Area())
+	}
+	replaced, err := eg.With("geo", map[string]any{"area": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replaced.Geo().Area() != 7 || eg.Geo().Area() != 1002450 {
+		t.Errorf(`With("geo", …): area %v, original %v`, replaced.Geo().Area(), eg.Geo().Area())
+	}
+	list, err := eg.With("geo.borders", []string{"LBY"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if borders := list.Geo().Borders(); !reflect.DeepEqual(borders, []string{"LBY"}) {
+		t.Errorf(`With("geo.borders", …) = %v`, borders)
+	}
+	if _, err := eg.With("name", ""); !errors.Is(err, countries.ErrMissingAttributes) {
+		t.Errorf(`With("name", "") = %v, want ErrMissingAttributes`, err)
+	}
+	if _, err := eg.With("x", math.Inf(1)); !errors.Is(err, countries.ErrInvalidValue) {
+		t.Errorf("With of +Inf = %v, want ErrInvalidValue", err)
+	}
+	zero, err := (countries.Country{}).With("name", "x")
+	if !errors.Is(err, countries.ErrMissingAttributes) || !zero.IsZero() {
+		t.Errorf("the zero value with one attribute = %v, %v", zero, err)
+	}
+}
+
+func TestJSON(t *testing.T) {
+	data, err := json.Marshal(egypt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(data), `{"name":{"common":"Egypt","official":"Arab Republic of Egypt","native":{"ara":`) {
+		t.Errorf("MarshalJSON = %.90s: keys keep the upstream order", data)
+	}
+	var decoded countries.Country
+	if err := json.Unmarshal(data, &decoded); err != nil || decoded.Capital() != "Cairo" || decoded.Alpha2() != "EG" {
+		t.Errorf("round trip: %v, %v", decoded, err)
+	}
+	if again, _ := json.Marshal(decoded); string(again) != string(data) {
+		t.Errorf("round trip changed the JSON:\n%s\n%s", data, again)
+	}
+	if err := json.Unmarshal([]byte(`null`), &decoded); err != nil || !decoded.IsZero() {
+		t.Errorf("null: %v, %v", decoded, err)
+	}
+	for _, bad := range []string{`{}`, `{"name":"only"}`, `{"name":"x","name":"y"}`, `[1]`, `{`} {
+		before := egypt(t)
+		if err := json.Unmarshal([]byte(bad), &before); err == nil {
+			t.Errorf("Unmarshal(%s) succeeded", bad)
+		} else if before.Capital() != "Cairo" {
+			t.Errorf("Unmarshal(%s) changed the target on failure", bad)
+		}
+	}
+	if b, _ := json.Marshal(countries.Country{}); string(b) != "null" {
+		t.Errorf("the zero value marshals to %s", b)
+	}
+	// A record from the short list passes the constructor check, as it does in PHP.
+	short, _ := json.Marshal(countries.Shortlist()[0])
+	var fromShort countries.Country
+	if err := json.Unmarshal(short, &fromShort); err != nil || fromShort.Alpha2() != "AD" {
+		t.Errorf("a short list record does not round-trip: %v", err)
+	}
+	var list []countries.Country
+	if err := json.Unmarshal([]byte(`[{"name":"Egypt","official_name":"Arab Republic of Egypt","native_name":"مصر","native_official_name":"جمهورية مصر العربية","iso_3166_1_alpha2":"EG","iso_3166_1_alpha3":"EGY","calling_code":"20","currency":"EGP","emoji":"🇪🇬"}]`), &list); err != nil || len(list) != 1 || list[0].Currency().Code() != "EGP" {
+		t.Errorf("decoding a list: %v, %d", err, len(list))
+	}
+	if err := json.Unmarshal([]byte(`[{}]`), &list); err == nil {
+		t.Error("decoding an invalid record into a list succeeded")
+	}
+}
+
+func TestShortlist(t *testing.T) {
+	short := countries.Shortlist()
+	if len(short) != 250 || len(countries.All()) != 250 {
+		t.Fatalf("Shortlist has %d and All %d countries, want 250", len(short), len(countries.All()))
+	}
+	if !slices.IsSortedFunc(countries.All(), func(a, b countries.Country) int { return strings.Compare(a.Alpha2(), b.Alpha2()) }) {
+		t.Error("All is not in code order")
+	}
+	byCode := map[string]countries.Country{}
+	for _, c := range short {
+		byCode[c.Alpha2()] = c
+	}
+	eg := byCode["EG"]
+	// The short list keeps names, codes, one calling code, one currency code and the emoji.
+	if eg.Name() != "Egypt" || eg.OfficialName() != "Arab Republic of Egypt" || eg.NativeName() != "مصر" || eg.NativeOfficialName() != "جمهورية مصر العربية" {
+		t.Errorf("short list Egypt: %q %q %q %q", eg.Name(), eg.OfficialName(), eg.NativeName(), eg.NativeOfficialName())
+	}
+	if eg.Alpha3() != "EGY" || eg.Emoji() != "🇪🇬" {
+		t.Errorf("short list Egypt: %q %q", eg.Alpha3(), eg.Emoji())
+	}
+	// PHP throws a TypeError for getCurrency and getCallingCode on these records; here they answer.
+	if cur := eg.Currency(); cur.Code() != "EGP" || cur.Name() != "" || cur.Numeric() != 0 || cur.MinorUnit() != 0 {
+		t.Errorf("short list Egypt currency = code %q name %q numeric %d minor %d", cur.Code(), cur.Name(), cur.Numeric(), cur.MinorUnit())
+	}
+	if eg.CurrencyIn("zzz").Code() != "EGP" {
+		t.Error("short list Egypt CurrencyIn falls back to the one currency")
+	}
+	if keys := eg.Currencies().Keys(); !reflect.DeepEqual(keys, []string{"EGP"}) {
+		t.Errorf("short list Egypt currencies %v", keys)
+	}
+	if eg.Dialling().CallingCode() != "20" || eg.Dialling().CallingCodes() != nil {
+		t.Errorf("short list Egypt calling code %q, codes %#v (PHP returns null for the plural)", eg.Dialling().CallingCode(), eg.Dialling().CallingCodes())
+	}
+	if eg.Geo().Area() != 0 || eg.Geo().Continent() != "" || eg.Extra().GeonameID() != 0 || eg.NativeNames().Len() != 0 || eg.Languages().Len() != 0 {
+		t.Error("a short list record reported data it does not hold")
+	}
+	if tr := eg.TranslationIn("eng"); tr.Common() != "Egypt" {
+		t.Errorf("short list Egypt English translation = %v", tr)
+	}
+	// Five countries have no calling code in the short list, and one has no currency; both are false there.
+	for _, code := range []string{"AQ", "BV", "HM", "TF", "UM"} {
+		if c := byCode[code]; c.Dialling().CallingCode() != "" {
+			t.Errorf("%s calling code = %q", code, c.Dialling().CallingCode())
+		}
+	}
+	if !byCode["AQ"].Currency().IsZero() || byCode["DO"].Dialling().CallingCode() != "1809" {
+		t.Error("Antarctica has no currency; the Dominican Republic's first calling code is 1809")
+	}
+}
+
+func TestCurrencies(t *testing.T) {
+	all := countries.Currencies()
+	codes := countries.CurrencyCodes()
+	if len(all) != 156 || len(codes) != 156 || !slices.IsSorted(codes) {
+		t.Fatalf("Currencies has %d entries, codes %d", len(all), len(codes))
+	}
+	for i, c := range all {
+		if c.Code() != codes[i] {
+			t.Fatalf("Currencies and CurrencyCodes disagree at %d", i)
+		}
+	}
+	eur, err := countries.LookupCurrency("eur")
+	if err != nil || eur.Code() != "EUR" || eur.Name() != "Euro" || eur.Numeric() != 978 || eur.MinorUnit() != 2 || eur.String() != "EUR" {
+		t.Errorf("LookupCurrency(eur) = %v, %v", eur, err)
+	}
+	for _, code := range []string{"XXX", "", "EU", "eur ", "ßur"} {
+		if _, err := countries.LookupCurrency(code); !errors.Is(err, countries.ErrInvalidCurrency) {
+			t.Errorf("LookupCurrency(%q) = %v, want ErrInvalidCurrency", code, err)
+		}
+	}
+	// The last country in All's order decides how a currency is described, as in PHP.
+	aud, _ := countries.LookupCurrency("aud")
+	if aud.Name() != "Australian Dollar" || aud.Numeric() != 36 {
+		t.Errorf("AUD = %q %d: the last country with the currency in All's order describes it, as in PHP", aud.Name(), aud.Numeric())
+	}
+	if bob, _ := countries.LookupCurrency("BOB"); bob.Numeric() != 68 {
+		t.Errorf("BOB numeric = %d", bob.Numeric())
+	}
+	all[0] = countries.Currency{}
+	if countries.Currencies()[0].Code() != codes[0] {
+		t.Error("Currencies returned its own slice")
+	}
+	if b, _ := json.Marshal(eur); string(b) != `{"iso_4217_code":"EUR","iso_4217_name":"Euro","iso_4217_numeric":978,"iso_4217_minor_unit":2}` {
+		t.Errorf("currency JSON = %s", b)
+	}
+	if b, _ := json.Marshal(countries.Currency{}); string(b) != "null" {
+		t.Errorf("the zero currency marshals to %s", b)
+	}
+}
+
+func TestVATRates(t *testing.T) {
+	be, _ := countries.Lookup("be")
+	rates := be.Extra().VATRates()
+	if rates.Standard() != 21 || !reflect.DeepEqual(rates.Reduced(), []float64{6, 12}) || rates.SuperReduced() != 0 || rates.Parking() != 12 || rates.IsZero() {
+		t.Errorf("Belgium VAT = standard %v reduced %v super %v parking %v", rates.Standard(), rates.Reduced(), rates.SuperReduced(), rates.Parking())
+	}
+	if b, _ := json.Marshal(rates); string(b) != `{"standard":21,"reduced":[6,12],"super_reduced":null,"parking":12}` {
+		t.Errorf("Belgium VAT JSON = %s", b)
+	}
+	lu, _ := countries.Lookup("lu")
+	if rates := lu.Extra().VATRates(); rates.Standard() != 17 || !reflect.DeepEqual(rates.Reduced(), []float64{8, 14}) || rates.SuperReduced() != 3 || rates.Parking() != 12 {
+		t.Errorf("Luxembourg VAT = standard %v reduced %v super-reduced %v parking %v", rates.Standard(), rates.Reduced(), rates.SuperReduced(), rates.Parking())
+	}
+	if b, _ := json.Marshal(egypt(t).Extra().VATRates()); string(b) != "null" {
+		t.Errorf("Egypt has no VAT rates; JSON = %s", b)
+	}
+}
+
+func TestTimezonesAndLocales(t *testing.T) {
+	// The lists are a snapshot of the fixtures' PHP environment, and the conformance sweep compares
+	// them with PHP country by country. These assertions hold in any recent time zone database and ICU.
+	eg := egypt(t)
+	if tz, loc := eg.Timezones(), eg.Locales(); !reflect.DeepEqual(tz, []string{"Africa/Cairo"}) || !reflect.DeepEqual(loc, []string{"ar_EG"}) {
+		t.Errorf("Egypt: time zones %v, locales %v", tz, loc)
+	}
+	us, _ := countries.Lookup("us")
+	if tz := us.Timezones(); len(tz) == 0 || !slices.IsSorted(tz) || !slices.Contains(tz, "America/New_York") || !slices.Contains(tz, "Pacific/Honolulu") {
+		t.Errorf("US time zones = %v", tz)
+	}
+	if loc := us.Locales(); !slices.Contains(loc, "en_US") || !slices.IsSorted(loc) {
+		t.Errorf("US locales = %v", loc)
+	}
+	bv, _ := countries.Lookup("bv")
+	if tz := bv.Timezones(); tz == nil || len(tz) != 0 {
+		t.Errorf("Bouvet Island time zones = %#v: a country without zones gives an empty slice, as PHP gives []", tz)
+	}
+	xk, _ := countries.Lookup("xk")
+	if len(xk.Timezones()) != 0 || !slices.Contains(xk.Locales(), "sq_XK") {
+		t.Errorf("Kosovo: time zones %v, locales %v", xk.Timezones(), xk.Locales())
+	}
+	tz := us.Timezones()
+	tz[0] = "changed"
+	if us.Timezones()[0] == "changed" {
+		t.Error("Timezones returned the table's own slice")
+	}
+	for _, c := range countries.All() {
+		for _, name := range c.Timezones() {
+			if !strings.Contains(name, "/") {
+				t.Errorf("%s has the time zone %q, not an IANA name", c.Alpha2(), name)
+			}
+		}
+	}
+	if (countries.Country{}).Timezones() != nil || (countries.Country{}).Locales() != nil {
+		t.Error("the zero value has time zones or locales")
+	}
+}
+
+func TestReturnedValuesAreCopies(t *testing.T) {
+	eg := egypt(t)
+	eg.AltSpellings()[0] = "changed"
+	eg.TLDs()[0] = "changed"
+	eg.Geo().Borders()[0] = "changed"
+	eg.NativeNames().Keys()[0] = "changed"
+	eg.Languages().Keys()[0] = "changed"
+	eg.Extra().VATRates()
+	be, _ := countries.Lookup("be")
+	be.Extra().VATRates().Reduced()[0] = 9
+	attrs := eg.Attributes()
+	attrs["capital"] = "changed"
+	attrs["geo"].(map[string]any)["borders"].([]any)[0] = "changed"
+	fresh, _ := countries.Lookup("eg")
+	if fresh.AltSpellings()[0] != "EG" || fresh.TLDs()[0] != ".eg" || fresh.Geo().Borders()[0] != "ISR" ||
+		fresh.NativeNames().Keys()[0] != "ara" || fresh.Languages().Keys()[0] != "ara" || fresh.Capital() != "Cairo" {
+		t.Error("a change through a returned value reached the shared record")
+	}
+	if fresh2, _ := countries.Lookup("be"); !reflect.DeepEqual(fresh2.Extra().VATRates().Reduced(), []float64{6, 12}) {
+		t.Error("a change through Reduced reached the shared record")
+	}
+}
+
+func TestConcurrentUse(t *testing.T) {
+	codes := []string{"eg", "EG", "nl", "us", "ch", "be", "aq"}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for i := range 50 {
+				c, err := countries.Lookup(codes[i%len(codes)])
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				c.Translations().Len()
+				c.Geo().Borders()
+				if _, err := countries.Where("geo.continent", "=", map[string]any{"AF": "Africa"}); err != nil {
+					t.Error(err)
+				}
+				countries.All()
+				countries.Shortlist()
+				countries.Currencies()
+			}
+		})
+	}
+	wg.Wait()
 }
