@@ -1,9 +1,12 @@
 package attr
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseKeepsOrderAndNumberKinds(t *testing.T) {
@@ -201,4 +204,125 @@ func TestFromGoRejects(t *testing.T) {
 	if _, err := FromGo(deep); !errors.Is(err, ErrTooDeep) {
 		t.Errorf("deep value: %v, want ErrTooDeep", err)
 	}
+}
+
+// PHP's json_decode makes a list of an object whose keys are 0 to n-1, and of an empty object; any
+// other object stays an associative array.
+func TestParseMakesListsAsPHPDecodesThem(t *testing.T) {
+	for doc, want := range map[string]any{
+		`{"0":"20"}`:                   []any{"20"},
+		`{}`:                           []any{},
+		`{"0":"a","1":"b"}`:            []any{"a", "b"},
+		`{"0":"a","1":"b","c":"d"}`:    object("c", "d", "0", "a", "1", "b"),
+		`{"0":"a","2":"b"}`:            object("0", "a", "2", "b"),
+		`{"1":"x"}`:                    object("1", "x"),
+		`{"00":"x"}`:                   object("00", "x"),
+		`{"0":{"k":"v"},"1":[1,true]}`: []any{object("k", "v"), []any{int64(1), true}},
+	} {
+		v, err := ParseValue([]byte(doc))
+		if err != nil {
+			t.Fatalf("%s: %v", doc, err)
+		}
+		if !Equal(v, want) {
+			t.Errorf("ParseValue(%s) = %s, want %s", doc, Show(v), Show(want))
+		}
+	}
+	v, err := ParseValue([]byte(`{"0":"20"}`))
+	if _, isList := v.([]any); err != nil || !isList {
+		t.Errorf(`an object with the keys 0 to n-1 is a %T, want a list`, v)
+	}
+}
+
+// object is an associative array of key-value pairs.
+func object(pairs ...string) *Object {
+	obj := New()
+	for i := 0; i+1 < len(pairs); i += 2 {
+		obj.Set(pairs[i], pairs[i+1])
+	}
+	return obj
+}
+
+// A whole float is written without a fraction, as PHP's json_encode writes it, and a literal with a
+// fraction reads back as a float, as PHP's json_decode reads it.
+func TestWholeFloatsFollowPHPsJSON(t *testing.T) {
+	for doc, want := range map[string]any{"1.0": 1.0, "1": int64(1), "1.5": 1.5, "20.0": 20.0, "1e2": 100.0} {
+		if v, err := ParseValue([]byte(doc)); err != nil || v != want {
+			t.Errorf("ParseValue(%s) = %#v, %v, want %#v", doc, v, err, want)
+		}
+	}
+	for value, want := range map[float64]string{1.0: "1", 20.0: "20", 1.5: "1.5", 2.5e-7: "2.5e-07"} {
+		if got, err := Marshal(value); err != nil || string(got) != want {
+			t.Errorf("Marshal(%v) = %s, %v, want %s", value, got, err, want)
+		}
+	}
+}
+
+// Building a large object costs time in proportion to its size: every key is found through the
+// index the object keeps from indexFrom keys on. A builder that scans the keys for each Set takes
+// seconds for this document.
+func TestLargeObjectsStayQuick(t *testing.T) {
+	const keys = 1 << 16
+	doc := &strings.Builder{}
+	doc.WriteByte('{')
+	for i := range keys {
+		if i > 0 {
+			doc.WriteByte(',')
+		}
+		fmt.Fprintf(doc, `"k%08d":%d`, i, i)
+	}
+	doc.WriteByte('}')
+	start := time.Now()
+	obj, err := Parse([]byte(doc.String()))
+	if elapsed := time.Since(start); err != nil || elapsed > 2*time.Second {
+		t.Fatalf("parsing %d keys took %v: %v", keys, elapsed, err)
+	}
+	if obj.idx == nil {
+		t.Error("a large object keeps no index")
+	}
+	for _, i := range []int{0, keys / 2, keys - 1} {
+		if v, ok := obj.Get(fmt.Sprintf("k%08d", i)); !ok || v != int64(i) {
+			t.Errorf("key %d = %#v, %v", i, v, ok)
+		}
+	}
+	if _, ok := obj.Get("k99999999"); ok {
+		t.Error("a key that is not there was found")
+	}
+	// On an indexed object, Set keeps the position of a key that exists and appends a new one.
+	obj.Set("k00000000", "again")
+	obj.Set("new", int64(1))
+	first, _ := obj.At(0)
+	last, _ := obj.At(obj.Len() - 1)
+	if v, _ := obj.Get("k00000000"); first != "k00000000" || v != "again" || last != "new" || obj.Len() != keys+1 {
+		t.Errorf("after Set: first %q = %v, last %q, len %d", first, v, last, obj.Len())
+	}
+	// A clone has no index, and answers the same.
+	clone := obj.Clone()
+	if clone.idx != nil {
+		t.Error("a clone keeps the index")
+	}
+	if v, ok := clone.Get("k00000000"); !ok || v != "again" {
+		t.Errorf("the clone's first key = %#v, %v", v, ok)
+	}
+}
+
+// One FromGo call has one budget: a slice is counted before it is copied, and a json.RawMessage
+// shares the budget with the values around it.
+func TestFromGoHasOneBudget(t *testing.T) {
+	var huge [MaxNodes + 1]struct{}
+	if _, err := FromGo(huge[:]); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a slice of MaxNodes + 1 elements: %v, want ErrTooLarge", err)
+	}
+	half := "[" + strings.TrimSuffix(strings.Repeat("0,", MaxNodes/2+1), ",") + "]"
+	if _, err := FromGo(json.RawMessage(half)); err != nil {
+		t.Fatalf("half the budget alone: %v", err)
+	}
+	if _, err := FromGo([]any{json.RawMessage(half), json.RawMessage(half)}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("two halves in one list: %v, want ErrTooLarge", err)
+	}
+}
+
+// Show returns v as JSON, for messages.
+func Show(v any) string {
+	b, _ := Marshal(v)
+	return string(b)
 }

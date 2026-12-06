@@ -41,13 +41,21 @@ var (
 //
 // PHP keeps lists and associative arrays in one type. Here a JSON array is a []any whose keys are
 // its indexes, and a JSON object is an *Object; Has, First and Equal accept either, so code that
-// reads a value never needs to know which it is.
+// reads a value never needs to know which it is. As in PHP's json_decode, a JSON object whose keys
+// are 0 to n-1 in order decodes to a list, and an empty object to an empty list.
 
 // Object is an associative array (a JSON object) that keeps its keys in insertion order.
+//
+// Looking a key up scans the keys while the object is small, and uses an index once it has
+// indexFrom keys, so building a large object costs time in proportion to its size.
 type Object struct {
 	keys []string
 	vals []any
+	idx  map[string]int32
 }
+
+// indexFrom is the number of keys at which an Object builds its index.
+const indexFrom = 32
 
 // New returns an empty Object.
 func New() *Object { return &Object{} }
@@ -64,6 +72,12 @@ func (o *Object) At(i int) (string, any) { return o.keys[i], o.vals[i] }
 // Get returns the value stored under key and whether the key exists, as PHP's array_key_exists: a
 // key that exists with a null value is found.
 func (o *Object) Get(key string) (any, bool) {
+	if o.idx != nil {
+		if i, ok := o.idx[key]; ok {
+			return o.vals[i], true
+		}
+		return nil, false
+	}
 	for i, k := range o.keys {
 		if k == key {
 			return o.vals[i], true
@@ -72,16 +86,39 @@ func (o *Object) Get(key string) (any, bool) {
 	return nil, false
 }
 
-// Set stores value under key, keeping the key's position when it exists and appending it otherwise.
-func (o *Object) Set(key string, value any) {
+// position returns where key is stored, or -1 when it is not.
+func (o *Object) position(key string) int {
+	if o.idx != nil {
+		if i, ok := o.idx[key]; ok {
+			return int(i)
+		}
+		return -1
+	}
 	for i, k := range o.keys {
 		if k == key {
-			o.vals[i] = value
-			return
+			return i
+		}
+	}
+	return -1
+}
+
+// Set stores value under key, keeping the key's position when it exists and appending it otherwise.
+func (o *Object) Set(key string, value any) {
+	if i := o.position(key); i >= 0 {
+		o.vals[i] = value
+		return
+	}
+	if o.idx == nil && len(o.keys) >= indexFrom {
+		o.idx = make(map[string]int32, 2*len(o.keys))
+		for i, k := range o.keys {
+			o.idx[k] = int32(i)
 		}
 	}
 	o.keys = append(o.keys, key)
 	o.vals = append(o.vals, value)
+	if o.idx != nil {
+		o.idx[key] = int32(len(o.keys) - 1)
+	}
 }
 
 // All iterates the keys and values in order.
@@ -95,9 +132,23 @@ func (o *Object) All() iter.Seq2[string, any] {
 	}
 }
 
-// Clone returns a shallow copy: new key and value slices around the same values.
+// Clone returns a shallow copy: new key and value slices around the same values, without the index.
 func (o *Object) Clone() *Object {
 	return &Object{keys: slices.Clone(o.keys), vals: slices.Clone(o.vals)}
+}
+
+// list returns the values as a list: for an object whose keys are 0 to n-1 in order, which is what
+// PHP's json_decode makes a list.
+func (o *Object) list() []any { return o.vals }
+
+// isList reports whether the keys are 0 to n-1, spelled as PHP spells integer keys.
+func (o *Object) isList() bool {
+	for i, key := range o.keys {
+		if key != strconv.Itoa(i) {
+			return false
+		}
+	}
+	return true
 }
 
 // IsArray reports whether v is a list or an associative array.
@@ -238,7 +289,7 @@ func listIndex(key string, length int) (int, bool) {
 
 // Parse decodes a JSON object into an ordered tree. Integer literals become int64 and every other
 // number float64, as PHP's json_decode does; a duplicate key keeps its position and takes the last
-// value.
+// value; an object whose keys are 0 to n-1 in order is a list.
 func Parse(data []byte) (*Object, error) {
 	v, err := ParseValue(data)
 	if err != nil {
@@ -254,13 +305,18 @@ func Parse(data []byte) (*Object, error) {
 // ParseValue decodes any JSON document into an ordered tree, with the same rules as Parse. The
 // translations of two countries and the divisions of two others are JSON arrays upstream.
 func ParseValue(data []byte) (any, error) {
+	nodes := 0
+	return parseData(data, 0, &nodes)
+}
+
+// parseData decodes one JSON document inside a budget that FromGo shares with the values it holds.
+func parseData(data []byte, depth int, nodes *int) (any, error) {
 	if len(data) > MaxInput {
 		return nil, ErrTooLarge
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	nodes := 0
-	v, err := parseValue(dec, 0, &nodes)
+	v, err := parseValue(dec, depth, nodes)
 	if err != nil {
 		return nil, err
 	}
@@ -324,6 +380,9 @@ func parseObject(dec *json.Decoder, depth int, nodes *int) (any, error) {
 	if _, err := dec.Token(); err != nil { // the closing brace
 		return nil, err
 	}
+	if obj.isList() {
+		return obj.list(), nil
+	}
 	return obj, nil
 }
 
@@ -357,7 +416,8 @@ func number(literal string) (any, error) {
 }
 
 // Marshal returns v as compact JSON: object keys keep their order, an int64 is written without a
-// fraction and a float64 with the digits that round-trip.
+// fraction, and a float64 with the digits that round-trip, a whole one without a fraction as PHP's
+// json_encode writes it, so it reads back as an int64, as it does in PHP.
 func Marshal(v any) ([]byte, error) { return Append(nil, v) }
 
 // Append writes v as compact JSON to dst.
@@ -491,7 +551,7 @@ func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
 		return nil, nil
 	}
 	if rv.Type() == rawMessageType {
-		return ParseValue(rv.Bytes())
+		return parseData(rv.Bytes(), depth, nodes)
 	}
 	switch rv.Kind() {
 	case reflect.Interface, reflect.Pointer:
@@ -531,6 +591,9 @@ func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
 		if rv.IsNil() {
 			return nil, nil
 		}
+		if *nodes+rv.Len() > MaxNodes {
+			return nil, ErrTooLarge
+		}
 		keys := make([]reflect.Value, rv.Len())
 		for i, key := range rv.MapKeys() {
 			keys[i] = key
@@ -550,6 +613,10 @@ func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
 }
 
 func fromGoList(rv reflect.Value, depth int, nodes *int) (any, error) {
+	// The count is checked before the list is allocated, so an oversized slice costs no memory.
+	if *nodes+rv.Len() > MaxNodes {
+		return nil, ErrTooLarge
+	}
 	out := make([]any, rv.Len())
 	for i := range out {
 		val, err := fromGo(rv.Index(i), depth+1, nodes)
