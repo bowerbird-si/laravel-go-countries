@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 
+	"github.com/bowerbird-si/laravel-go-countries"
 	"github.com/bowerbird-si/laravel-go-countries/countryrule"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -55,4 +57,25 @@ func ExampleCountryRule_Message() {
 	fmt.Println(errs.Messages("country"))
 	// Output:
 	// [Pick a country for country.]
+}
+
+// The cookbook's recipe "A checkout form": the two rules with Required, then the codes as the
+// data spells them.
+func Example_checkout() {
+	type order struct {
+		Country  string `json:"country"`
+		Currency string `json:"currency"`
+	}
+	form := order{Country: "be", Currency: "eur"}
+	errs, err := validation.Validate(context.Background(), &form,
+		rule.Field(&form.Country, rule.Required, countryrule.Country()),
+		rule.Field(&form.Currency, rule.Required, countryrule.Currency()))
+	if err != nil {
+		log.Fatal(err)
+	}
+	country, _ := countries.Lookup(form.Country)
+	currency, _ := countries.LookupCurrency(form.Currency)
+	fmt.Println(len(errs), country.Alpha2(), currency.Code(), strings.EqualFold(form.Country, country.Alpha2()))
+	// Output:
+	// 0 BE EUR true
 }

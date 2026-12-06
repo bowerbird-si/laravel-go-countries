@@ -70,9 +70,10 @@ import (
 
 The module embeds the data files of rinvex/countries v9.1.0, unchanged. They come from
 [countries/countries](https://github.com/countries/countries) (country data, regions and divisions, MIT)
-and [mledoze/countries](https://github.com/mledoze/countries) (GeoJSON boundaries and SVG flags, under
-the Open Database License 1.0 and the Database Contents License 1.0). The time zone and locale tables
-come from the IANA Time Zone Database and ICU. The repository's `NOTICE` file has the licence notices.
+and [mledoze/countries](https://github.com/mledoze/countries) (GeoJSON boundaries and translations,
+under the Open Database License 1.0 and the Database Contents License 1.0). The SVG flags come with
+the upstream's MIT package and are not under the ODbL. The time zone and locale tables come from
+the IANA Time Zone Database and ICU. The repository's `NOTICE` file has the licence notices.
 
 Each file is compressed on its own and decompressed the first time it is read. There is no file system
 access, no network access and no configuration. A new release of the data comes with a new release of the

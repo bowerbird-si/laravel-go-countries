@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/bowerbird-si/laravel-go-countries"
 	"github.com/bowerbird-si/laravel-go-countries/flags"
 )
 
@@ -24,4 +25,20 @@ func Example_unknownCode() {
 	fmt.Println(err)
 	// Output:
 	// countries: unknown country code: "nld"
+}
+
+// The cookbook's recipe "The flags of a region": Where finds the countries, the flags package
+// draws them.
+func Example_euFlags() {
+	members, err := countries.Where("extra.eu_member", "==", true)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, c := range members[:2] {
+		svg, _ := flags.SVG(c.Alpha2())
+		fmt.Println(c.Name(), strings.HasPrefix(svg, "<svg"), len(svg))
+	}
+	// Output:
+	// Austria true 176
+	// Belgium true 204
 }

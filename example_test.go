@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	_ "time/tzdata" // the cookbook's time zone recipe runs on a host without zoneinfo
 
 	"github.com/bowerbird-si/laravel-go-countries"
 	"github.com/bowerbird-si/laravel-go-countries/divisions"
@@ -248,4 +249,33 @@ func ExampleValid() {
 	fmt.Println(countries.Valid("Nl"), countries.Valid("nld"), countries.Valid("../nl"))
 	// Output:
 	// true false false
+}
+
+// The cookbook's recipe "A country selector": the options sorted by name, each carrying its code.
+func Example_countrySelector() {
+	options := slices.Clone(countries.Shortlist())
+	slices.SortFunc(options, func(a, b countries.Country) int { return strings.Compare(a.Name(), b.Name()) })
+	for _, c := range options[:3] {
+		fmt.Println(c.Alpha2(), c.Name())
+	}
+	// Output:
+	// AF Afghanistan
+	// AL Albania
+	// DZ Algeria
+}
+
+// The cookbook's recipe "Time zones for a schedule": the names a country has, loaded with the
+// standard library.
+func Example_timeZones() {
+	ch, _ := countries.Lookup("ch")
+	zones := ch.Timezones()
+	loc, err := time.LoadLocation(zones[0])
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	noon := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
+	fmt.Println(len(zones), noon.In(loc))
+	// Output:
+	// 1 2026-07-01 14:00:00 +0200 CEST
 }

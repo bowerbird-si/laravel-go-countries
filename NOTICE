@@ -36,7 +36,7 @@ The data files are the upstream's files, and keep the licences of their sources,
 upstream's README credits as follows. The code of this module is MIT (LICENSE); the module with its
 data is distributed under MIT AND ODbL-1.0, as kit.toml records.
 
-Country data, regions and divisions (data/, data/countries/, data/translations/, divisions/data/):
+Country data, regions and divisions (data/, data/countries/, divisions/data/):
     countries/countries, https://github.com/countries/countries. Licence: MIT. Its notice, as the
     repository's LICENSE file reads:
 
@@ -65,7 +65,7 @@ Country data, regions and divisions (data/, data/countries/, data/translations/,
     OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
     WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-GeoJSON boundaries and SVG flags (geojson/data/, flags/data/):
+GeoJSON boundaries and translations (geojson/data/, data/translations/):
     mledoze/countries, https://github.com/mledoze/countries. The database is under the Open Database
     License 1.0 and its contents under the Database Contents License 1.0; the texts are in
     LICENSES/ODbL-1.0.txt and LICENSES/DBCL-1.0.txt. The notice of the commit the upstream credits:
@@ -76,7 +76,9 @@ GeoJSON boundaries and SVG flags (geojson/data/, flags/data/):
     Any rights in individual contents of the database are licensed under the Database Contents License:
      http://opendatacommons.org/licenses/dbcl/1.0/"
 
-    The repository's README says today:
+SVG flags (flags/data/):
+    They come with the upstream's MIT package, whose notice is above, and are not under the ODbL.
+    mledoze/countries, which the upstream credits for them, states in its README:
 
     "Flags are not licensed under the ODbL license; see <https://en.wikipedia.org/wiki/Wikipedia:Copyright_on_emblems> for more information."
 

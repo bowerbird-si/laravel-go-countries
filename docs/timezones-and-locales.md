@@ -49,4 +49,4 @@ now := time.Now().In(loc)
 `import _ "time/tzdata"`. A name from the snapshot that the host's zoneinfo doesn't have gives an error,
 so handle it.
 
-Next: [Migrating from PHP](migrating-from-php.md).
+Next: [Cookbook](cookbook.md).

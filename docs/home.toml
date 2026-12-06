@@ -1,0 +1,124 @@
+tagline = "Country and currency data for 250 countries, with flags, boundaries and Laravel validation rules"
+
+lead = "A Go port of rinvex/countries for Laravel for Go. Look a country up by its code, query the 250 countries and territories, and read their names, codes, currencies, languages and dialling data. Validate country and currency codes in a form, and import the SVG flags, GeoJSON boundaries and administrative divisions only where they are shown. The data is embedded and is checked against what the PHP package returns."
+
+install = "go get github.com/bowerbird-si/laravel-go-countries"
+
+[[feature]]
+title = "250 countries and 156 currencies"
+text = "`Lookup` reads a country's own record, `All` and `Shortlist` the long and the short list, and `Currencies` every ISO 4217 currency. A code matches in any case."
+
+[[feature]]
+title = "Query with Where"
+text = "`Where` is PHP's `CountryLoader::where()`: dotted paths, `*` wildcards and PHP's operators. `geo.continent = {AF: Africa}` finds 58 countries."
+
+[[feature]]
+title = "Validation rules for Laravel for Go"
+text = "`countryrule.Country()` and `countryrule.Currency()` check the codes of a form. Compose them with `rule.Required`."
+
+[[feature]]
+title = "Flags, boundaries and divisions"
+text = "Three opt-in packages hold the SVG flags, the GeoJSON boundaries and the administrative divisions, byte for byte as the upstream ships them."
+
+[[feature]]
+title = "Values that do not change under you"
+text = "A `Country` is a value. `With` returns a copy with one attribute set, and every list a getter returns is a copy."
+
+[[example]]
+title = "Look up a country"
+text = "`Lookup` takes the code in any case and returns the country's record."
+lang = "go"
+code = """
+package countries_test
+
+import (
+	"fmt"
+	"log"
+	"strings"
+
+	"github.com/bowerbird-si/laravel-go-countries"
+)
+
+func Example() {
+	eg, err := countries.Lookup("eg")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println(eg.Name(), eg.Alpha2(), eg.Alpha3(), eg.NumericCode())
+	fmt.Println(eg.Capital(), eg.Currency().Code(), strings.Join(eg.Dialling().CallingCodes(), ","))
+	// Output:
+	// Egypt EG EGY 818
+	// Cairo EGP 20
+}
+"""
+
+[[example]]
+title = "Find the countries of a region"
+text = "`Where` keeps the order of the long list, and the flags package adds the SVG flags only where they are shown."
+lang = "go"
+code = """
+package flags_test
+
+import (
+	"fmt"
+	"log"
+	"strings"
+
+	"github.com/bowerbird-si/laravel-go-countries"
+	"github.com/bowerbird-si/laravel-go-countries/flags"
+)
+
+func Example_euFlags() {
+	members, err := countries.Where("extra.eu_member", "==", true)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, c := range members[:2] {
+		svg, _ := flags.SVG(c.Alpha2())
+		fmt.Println(c.Name(), strings.HasPrefix(svg, "<svg"), len(svg))
+	}
+	// Output:
+	// Austria true 176
+	// Belgium true 204
+}
+"""
+
+[[example]]
+title = "Validate a form"
+text = "Both rules take a code in any case. `rule.Required` comes first."
+lang = "go"
+code = """
+package countryrule_test
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"strings"
+
+	"github.com/bowerbird-si/laravel-go-countries"
+	"github.com/bowerbird-si/laravel-go-countries/countryrule"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+)
+
+func Example_checkout() {
+	type order struct {
+		Country  string `json:"country"`
+		Currency string `json:"currency"`
+	}
+	form := order{Country: "be", Currency: "eur"}
+	errs, err := validation.Validate(context.Background(), &form,
+		rule.Field(&form.Country, rule.Required, countryrule.Country()),
+		rule.Field(&form.Currency, rule.Required, countryrule.Currency()))
+	if err != nil {
+		log.Fatal(err)
+	}
+	country, _ := countries.Lookup(form.Country)
+	currency, _ := countries.LookupCurrency(form.Currency)
+	fmt.Println(len(errs), country.Alpha2(), currency.Code(), strings.EqualFold(form.Country, country.Alpha2()))
+	// Output:
+	// 0 BE EUR true
+}
+"""

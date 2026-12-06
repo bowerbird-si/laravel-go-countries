@@ -188,3 +188,5 @@ Most code ports line by line. These differences matter while you port:
 
 [`parity.toml`](https://github.com/bowerbird-si/laravel-go-countries/blob/main/parity.toml) lists each
 difference with its reason and its tests.
+
+Next: [Troubleshooting](troubleshooting.md).

@@ -1,0 +1,50 @@
+# Security
+
+What this package trusts, what it checks, and what the application has to do itself. The package holds data and decodes input an application may take from outside. It opens no network connection and reads no file at run time. Report a vulnerability the way [SECURITY.md](../SECURITY.md) says.
+
+## Trust boundaries
+
+| Input | Enters through | Who can influence it |
+| --- | --- | --- |
+| A code | `Lookup`, `Valid`, `LookupCurrency`, `flags.SVG`, `geojson.Lookup`, `divisions.Lookup`, `Set.Get`, and the lookups by language or currency code | Anyone who can send a string to the application |
+| A path, an operator and a value | `Where`, `WherePath` | The application, and its users when it passes a request's JSON on as the value |
+| A Go value | `New`, `With` | The application, often a decoded request |
+| A JSON document | `json.Unmarshal` into a `Country` | A decoded request or a stored record |
+| A field value | `countryrule.Country()`, `countryrule.Currency()` | Anyone who can submit the form |
+
+The answers are computed from data embedded in the module or from the application's own values. Two answers are files passed through byte for byte: the SVG flag and the GeoJSON boundaries.
+
+## Limits
+
+| Input | Limit | Past it |
+| --- | --- | --- |
+| A JSON document, also as the value of `Where` | 16 MiB, 64 levels deep, 1,048,576 values in one call | `ErrInvalidValue` |
+| A Go value for `New` or `With` | The same count of values, counted before a slice is copied | `ErrInvalidValue` |
+| A `Where` path | 512 bytes and 32 segments | `ErrInvalidPath` |
+
+Building a record costs time in proportion to its size: an object keeps an index of its keys from 32 on, so a document with tens of thousands of keys decodes in milliseconds. The limits and that index have tests, and the fuzz targets below ran against them.
+
+## What the package enforces
+
+- A code is looked up in a table of the 250 codes. It is never used as a file path, where PHP's loader reads whichever file a path-like code names.
+- Every list and map a getter returns is a copy, and `With` returns a copy of the country. A caller cannot change what another caller reads.
+- The caches are safe for concurrent use, and the tests run with the race detector.
+- The embedded files are generated from the pinned upstream release, and a test compares each one's SHA-256 with what PHP read.
+
+The fuzz targets are `FuzzParse` in `internal/attr` for the JSON decoder, and `FuzzUnmarshalJSON`, `FuzzWhere`, `FuzzLookup` and `FuzzRule` in the packages that take the input. Their seed corpora are committed under `testdata/fuzz/`. Run one for a minute with, for example:
+
+```sh
+go test -run '^$' -fuzz '^FuzzWhere$' -fuzztime 60s .
+```
+
+## What the application must still do
+
+- **Authorization.** A valid country code says that the code exists, nothing about the user who sent it.
+- **The SVG flag.** It is the upstream's file and is not sanitized. Serve it as `image/svg+xml` or show it in an `<img>` tag. Inline it into HTML only under a content security policy that allows what the file holds.
+- **The GeoJSON.** It is passed through as the upstream ships it. Five countries' files, `bq`, `cw`, `ss`, `sx` and `xk`, have a feature without a geometry, which a parser that enforces RFC 7946 rejects.
+- **A decoded record.** `json.Unmarshal` into a `Country` checks that the six mandatory attributes are present and not empty. It does not check that the record is one of the shipped countries. Use `Lookup` when it must be.
+- **A required field.** The rules skip a value that is missing, null or blank. Add `rule.Required` when the field must be filled, also because the validator's blank set is wider than Laravel's; see [Validation](validation.md#what-counts-as-blank).
+- **Paths and values from a request.** Build a `Where` path from a fixed set of segments. Pass a request's JSON on as the value only where the limits above are acceptable.
+- **Time zones.** `Timezones()` names a snapshot; loading a name depends on the host's zoneinfo or on `time/tzdata`.
+
+The design note for maintainers is [`design/threat-model.md`](../design/threat-model.md).
