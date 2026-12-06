@@ -40,7 +40,7 @@ The names are strings. Load one with the standard library when the application n
 ```go
 loc, err := time.LoadLocation(zones[0])
 if err != nil {
-	// the host has no zoneinfo for the name
+	return err // the host has no zoneinfo for the name
 }
 now := time.Now().In(loc)
 ```

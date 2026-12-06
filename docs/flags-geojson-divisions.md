@@ -114,8 +114,9 @@ func Example() {
 order. Iterate it with `for code, division := range set.All()`. `Get(code)` matches the code exactly as
 the data spells it, as PHP's `getDivision($code)` does.
 
-Most countries have no divisions in the data. For those, `Lookup` returns an empty `Set` and no error,
-where PHP returns `null`. For Iceland and Panama the upstream file is a list, so their codes are `"0"`,
+198 of the 250 countries have divisions in the data. For the other 52, `Lookup` returns an empty `Set`
+and no error, where PHP returns `null`. An unknown country code gives `ErrInvalidCountry`, where PHP
+returns `null` too. For Iceland and Panama the upstream file is a list, so their codes are `"0"`,
 `"1"` and so on.
 
 A `Division` has a `Name()`, `AltNames()`, the center from `Latitude()` and `Longitude()`, and a bounding

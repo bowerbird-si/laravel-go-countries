@@ -73,6 +73,15 @@ Like every rule that is not a presence rule, `Country()` and `Currency()` skip a
 `null` or blank. Add `rule.Required` when the field must be filled; without it, an empty country passes.
 With it, a missing country fails with "The country field is required."
 
+### What counts as blank
+
+Laravel for Go treats every Unicode white space as blank. Laravel treats as blank exactly what `trim`
+empties (a space, a tab, a newline, a carriage return, a NUL and a vertical tab), and it runs the rule
+for a null. So an optional field passes here and fails in a PHP application when it holds `nil`, a
+form feed or a space such as U+00A0 or U+3000, and fails here and passes in PHP when it holds a NUL.
+With `rule.Required`, every one of these values fails the form in both. The rule itself answers as
+PHP's rule does for each value.
+
 ## Messages
 
 The default messages are the constants `countryrule.CountryMessage` and `countryrule.CurrencyMessage`.

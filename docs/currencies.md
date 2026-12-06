@@ -28,8 +28,9 @@ without regard to case and falls back to the first currency, as PHP does; use `C
 when a fallback would be wrong.
 
 `Currency` is a small comparable value; `IsZero()` reports "no currency", which a country such as
-Antarctica gives. `Numeric()` is an integer: format it with `%03d` for the standard's three digits. PHP
-returns the data's value as it is, which is a zero-padded string such as `"036"` for a few currencies.
+Antarctica gives. `Numeric()` is an integer: format it with `%03d` for the standard's three digits. The
+data holds a few numeric codes as zero-padded strings, `"036"` for the Australian dollar, and the JSON
+keeps that spelling, as PHP's array does.
 
 On a record from `Shortlist()` the currency has its code and nothing else.
 
@@ -58,7 +59,8 @@ The code is compared without regard to case, with PHP's folding for currencies (
 
 ## JSON
 
-A `Currency` marshals with the upstream's field names:
+A `Currency` marshals to the record the data holds, with the upstream's field names. A record the
+application changed with `With` is written as it holds it, keys and all:
 
 ```json
 {"iso_4217_code":"EGP","iso_4217_name":"Egyptian Pound","iso_4217_numeric":818,"iso_4217_minor_unit":2}

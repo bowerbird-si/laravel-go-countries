@@ -96,7 +96,7 @@ tests = [
 id = "countries.loader.where"
 upstream = "CountryLoader::where($key, $operator, $value), with operatorForWhere(), get(), pluck() and collapse()"
 status = "diverged"
-reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. Every other case follows PHP: the operators with their conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
+reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments gives ErrInvalidPath, where PHP has no limit. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
 tests = [
     "conformance_test.go::TestConformanceWhere",
     "testdata/conformance/where.json#where-unknown-operator-falls-back-to-equality",
@@ -165,10 +165,11 @@ tests = [
 id = "countries.country.construct_mistyped"
 upstream = "Country::__construct($attributes) when a mandatory getter returns something other than a string"
 status = "diverged"
-reason = "PHP throws a TypeError from the mandatory getter. New reports ErrMissingAttributes for every record it cannot build, whatever the reason."
+reason = "PHP throws a TypeError from the mandatory getter. New reports ErrMissingAttributes for every record it cannot build, whatever the reason. It also refuses a code that is not a string, which PHP's untyped getters pass through until a typed getter throws."
 tests = [
     "conformance_test.go::TestConformanceCountryConstruct",
     "testdata/conformance/country.json#construct-name-without-common-key",
+    "countries_test.go::TestRecordsPHPCannotBuildAreRefused",
 ]
 
 [[ability]]
@@ -234,6 +235,7 @@ tests = [
     "conformance_test.go::TestConformanceCountryByCode",
     "testdata/conformance/country.json#country-native-name-literal-dotted-key",
     "countries_test.go::TestNamesAndLanguagesWithACode",
+    "countries_test.go::TestGettersReadTheShapesTheDataNeverUses",
 ]
 
 [[ability]]
@@ -291,6 +293,7 @@ tests = [
     "conformance_test.go::TestConformanceCountryByCode",
     "testdata/conformance/country.json#country-currency-named-second-of-two",
     "testdata/conformance/country.json#country-currency-literal-dotted-key",
+    "countries_test.go::TestCurrencyKeepsTheRecord",
 ]
 core = true
 
@@ -327,6 +330,7 @@ tests = [
     "conformance_test.go::TestConformanceCountryByCode",
     "testdata/conformance/country.json#country-language-final-sigma",
     "countries_test.go::TestNamesAndLanguagesWithACode",
+    "countries_test.go::TestGettersReadTheShapesTheDataNeverUses",
 ]
 
 [[ability]]
@@ -371,7 +375,7 @@ core = true
 id = "countries.country.uses_postal_code"
 upstream = "Country::usesPostalCode()"
 status = "covered"
-tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:us", "countries_test.go::TestTristate"]
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:us", "countries_test.go::TestTristate", "countries_test.go::TestTristateOfNoData"]
 
 [[ability]]
 id = "countries.country.get_latitude"
@@ -541,7 +545,7 @@ tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/ge
 id = "countries.country.get_zero_valued_codes"
 upstream = "Country::getEdgar(), getItu(), getFifa(), getMarc() and getInternationalPrefix() on a record that holds 0 instead of a code"
 status = "diverged"
-reason = "PHP declares these getters as ?string and throws a TypeError where the data holds the integer 0. The port returns an empty string for those countries."
+reason = "PHP declares these getters as ?string and throws a TypeError where the data holds a value that is not a string: the integer 0 in place of a code for these countries, and any number for getIsoNumeric(). The port returns an empty string there."
 tests = [
     "conformance_test.go::TestConformanceGetters",
     "testdata/conformance/getters_country.jsonl#getters-country:us",
@@ -686,7 +690,7 @@ tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/ge
 id = "countries.country.get_vat_rates"
 upstream = "Country::getVatRates()"
 status = "covered"
-tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:nl", "countries_test.go::TestVATRates"]
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:nl", "countries_test.go::TestVATRates", "countries_test.go::TestVATRatesKeepTheRecord"]
 
 [[ability]]
 id = "countries.country.get_emoji"
@@ -700,20 +704,22 @@ core = true
 [[ability]]
 id = "countries.country.get_geo_json"
 upstream = "Country::getGeoJson()"
-status = "covered"
+status = "diverged"
+reason = "For a code that names no file PHP returns null; the port reports ErrInvalidCountry, so a wrong code is not mistaken for a country without boundaries."
 tests = [
     "conformance_test.go::TestConformanceCountryRuntimeLists",
-    "testdata/conformance/country.json#country-runtime-valid",
+    "testdata/conformance/country.json#country-runtime-unknown",
     "geojson/geojson_test.go::TestConformanceResources",
 ]
 
 [[ability]]
 id = "countries.country.get_flag"
 upstream = "Country::getFlag()"
-status = "covered"
+status = "diverged"
+reason = "For a code that names no file PHP returns null; the port reports ErrInvalidCountry, so a wrong code is not mistaken for a country without a flag."
 tests = [
     "conformance_test.go::TestConformanceGetters",
-    "testdata/conformance/country.json#country-runtime-valid",
+    "testdata/conformance/country.json#country-runtime-unknown",
     "flags/flags_test.go::TestConformanceResources",
 ]
 core = true
@@ -721,13 +727,15 @@ core = true
 [[ability]]
 id = "countries.country.get_divisions"
 upstream = "Country::getDivisions()"
-status = "covered"
-tests = ["divisions/divisions_test.go::TestConformanceDivisions", "testdata/conformance/country.json#country-divisions-eg"]
+status = "diverged"
+reason = "PHP returns null for a code that names no file and for a country without divisions alike. The port gives an empty Set for a country without divisions, and reports ErrInvalidCountry for an unknown code."
+tests = ["divisions/divisions_test.go::TestConformanceDivisions", "testdata/conformance/country.json#country-divisions-eg", "testdata/conformance/country.json#country-runtime-unknown"]
 
 [[ability]]
 id = "countries.country.get_division"
 upstream = "Country::getDivision($division)"
-status = "covered"
+status = "diverged"
+reason = "PHP returns null for a code it does not know; the port reports not found, and reports ErrInvalidCountry for a country that is unknown, where PHP returns null too."
 tests = ["divisions/divisions_test.go::TestConformanceDivisions", "testdata/conformance/country.json#country-divisions-eg"]
 
 [[ability]]
@@ -769,9 +777,11 @@ tests = ["conformance_test.go::TestConformanceCountryRuntimeLists", "testdata/co
 [[ability]]
 id = "countries.laravel.validation_country"
 upstream = "the `country` validation rule of CountryServiceProvider::boot()"
-status = "covered"
+status = "diverged"
+reason = "The rule answers as PHP's rule does for every value. Through Laravel for Go's validator it does not run for a null, a form feed or a Unicode space, and runs for a NUL, where Laravel skips exactly what trim() empties and runs the rule for a null. So an optional field passes and fails on different values."
 tests = [
     "countryrule/countryrule_test.go::TestConformanceValidation",
+    "countryrule/countryrule_test.go::TestLifecycleThroughTheFramework",
     "testdata/conformance/validation.json#validation-country-kelvin-sign",
     "countryrule/laravel_test.go::TestRoute",
 ]
@@ -780,9 +790,11 @@ core = true
 [[ability]]
 id = "countries.laravel.validation_currency"
 upstream = "the `currency` validation rule of CountryServiceProvider::boot()"
-status = "covered"
+status = "diverged"
+reason = "The rule answers as PHP's rule does for every value. Through Laravel for Go's validator it does not run for a null, a form feed or a Unicode space, and runs for a NUL, where Laravel skips exactly what trim() empties and runs the rule for a null. So an optional field passes and fails on different values."
 tests = [
     "countryrule/countryrule_test.go::TestConformanceValidation",
+    "countryrule/countryrule_test.go::TestLifecycleThroughTheFramework",
     "testdata/conformance/validation.json#validation-currency-lower",
     "countryrule/laravel_test.go::TestRoute",
 ]

@@ -159,12 +159,15 @@ A translation is a `Translation` with `Common()` and `Official()`, where PHP ret
 
 Most code ports line by line. These differences matter while you port:
 
-- **Errors instead of exceptions.** `Lookup` returns `ErrInvalidCountry`, `New` and `With` return
-  `ErrMissingAttributes` or `ErrInvalidValue`, `Where` returns `ErrInvalidOperator`, `ErrInvalidPath` or
-  `ErrInvalidValue`. Check them with `errors.Is`.
+- **Errors instead of exceptions and `null`.** `Lookup` returns `ErrInvalidCountry`, `New` and `With`
+  return `ErrMissingAttributes` or `ErrInvalidValue`, `Where` returns `ErrInvalidOperator`,
+  `ErrInvalidPath` or `ErrInvalidValue`. `flags.SVG`, `geojson.Lookup` and `divisions.Lookup` return
+  `ErrInvalidCountry` for an unknown code, where PHP's getters return `null`. Check them with
+  `errors.Is`.
 - **Codes only.** PHP builds a file path from the code given to `country()`; `Lookup` accepts country
   codes and nothing else.
-- **No silent `=`.** An unknown `where` operator is an error, not an equality test.
+- **No silent `=`.** An unknown `where` operator is an error, not an equality test. A path longer than
+  512 bytes or 32 segments is `ErrInvalidPath`; PHP has no limit.
 - **No `TypeError`s.** Where PHP's declared return type rejects the data, the port returns a value: the
   fractional area of Monaco, the US Minor Outlying Islands and the Vatican; an empty string for codes the
   data holds as the integer 0 (EDGAR, ITU, FIFA, MARC, the international prefix); 0 and an empty list for
@@ -172,13 +175,16 @@ Most code ports line by line. These differences matter while you port:
   of time zones for a code that is not two letters.
 - **The Maldives' data protection.** Its own record holds `false`; `DataProtection()` returns `""`.
 - **Values, not objects.** `With` returns a copy; the original never changes. There is no
-  `setAttributes()`. Typed getters return nothing for an attribute that `With` gave another shape.
+  `setAttributes()`. `New` refuses a code that is not a string, which PHP passes through. Typed getters
+  return nothing for an attribute that `With` gave another shape.
 - **Three-state booleans.** `UsesPostalCode()`, `Landlocked()` and `EUMember()` return a `Tristate`.
   `.True()` is PHP's answer; `.Known()` tells "not recorded" from `false`.
 - **Empty instead of `null`.** Getters return zero values for missing data. `divisions.Lookup` returns an
   empty `Set` for a country without divisions. Use `Get` when you need to tell absent from empty.
 - **Fixed time zone and locale lists.** They come from the pinned test environment, not from the server.
-- **Validation messages in English**, and rules placed on fields instead of named in a rules string.
+- **Validation messages in English**, rules placed on fields instead of named in a rules string, and
+  a rule that skips and runs on other values than Laravel's: see
+  [Validation](validation.md#what-counts-as-blank).
 
 [`parity.toml`](https://github.com/bowerbird-si/laravel-go-countries/blob/main/parity.toml) lists each
 difference with its reason and its tests.

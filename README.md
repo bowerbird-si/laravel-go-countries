@@ -6,7 +6,7 @@
 
 Go port of [`rinvex/countries`](https://github.com/rinvex/countries): country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules.
 
-It returns what the PHP package returns, for every country and every getter, except for fourteen
+It returns what the PHP package returns, for every country and every getter, except for twenty
 deliberate differences, and is tested against 6,665 fixtures that PHP itself generated. The data is
 embedded in the module: no files to publish, no network, no configuration.
 
@@ -54,33 +54,38 @@ Follows [rinvex/countries](https://github.com/rinvex/countries) v9.1.0 (commit `
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| full | 102 | 88 | 14 | 0 | 6,665 | 2026-12-05 |
+| full | 102 | 82 | 20 | 0 | 6,665 | 2026-12-05 |
 
 Every ability is listed in [`parity.toml`](parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
 
 ## Differences from PHP
 
-Fourteen abilities differ on purpose. [`parity.toml`](parity.toml) gives each one's reason and tests.
+Twenty abilities differ on purpose. [`parity.toml`](parity.toml) gives each one's reason and tests.
 
 Codes and queries:
 
 - **A code is only a code.** PHP builds a file path from the code, so `country('../translations/eg')`
   reads another file. `Lookup` accepts country codes only; anything else is `ErrInvalidCountry`.
 - **An unknown `where` operator is an error.** `Where("capital", "LIKE", "Cairo")` gives
-  `ErrInvalidOperator`, where PHP silently compares with `=`.
+  `ErrInvalidOperator`, where PHP silently compares with `=`. A path longer than 512 bytes or 32
+  segments gives `ErrInvalidPath`; PHP has no limit.
+- **An unknown code is an error for the assets too.** `flags.SVG`, `geojson.Lookup` and
+  `divisions.Lookup` report `ErrInvalidCountry`; PHP's `getFlag()`, `getGeoJson()` and
+  `getDivisions()` return null.
 
-Values where PHP throws a `TypeError` or `ValueError`:
+Where PHP throws a `TypeError` or `ValueError`:
 
 - **Short-list records answer.** On a record from `Shortlist()`, `CallingCode()` returns the calling
   code, `Currency()` the currency by its code and `Currencies()` a list of that one currency. PHP
   throws.
 - **A record that can't be built is `ErrMissingAttributes`.** `New` reports it for a mistyped
-  mandatory attribute as well, where PHP throws.
+  mandatory attribute and for a code that is not a string, where PHP throws, or passes the value
+  through and throws from a later getter.
 - **Fractional areas.** `Area()` is a `float64` and returns the area of Monaco, the US Minor Outlying
   Islands and the Vatican, which PHP's `?int` getter throws on.
 - **Codes the data holds as the integer 0** (EDGAR, ITU, FIFA, MARC and the international prefix of a
-  few countries) are an empty string.
+  few countries) are an empty string, as is any number where a string getter throws in PHP.
 - **Kosovo's missing dialling lengths** are 0 and an empty list.
 - **The Maldives' own record holds `false` for its data-protection regime.** `DataProtection()` returns
   an empty string; PHP returns the boolean.
@@ -98,6 +103,11 @@ Values that don't change:
 
 Laravel:
 
+- **The rules' lifecycle.** Each rule answers as PHP's rule does for every value. Through Laravel for
+  Go's validator, an optional field skips the rule for null, a form feed and Unicode spaces such as
+  U+00A0, and runs it for a NUL. Laravel skips exactly the values `trim` empties, and runs the rule
+  for null. So an optional field passes and fails on different values. With `rule.Required`, every
+  one of these values fails the form in both.
 - **English messages.** The rules ship "The :attribute field must be a valid country code." and the
   currency equivalent. PHP passes translation keys it ships no translation for. `Message` replaces them.
 - **No service provider.** Laravel for Go has no named rules: `countryrule.Country()` and
@@ -131,7 +141,7 @@ standard library alone.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-82 tests · 6,665 PHP fixtures (counted by `kit readme`)
+93 tests · 6,665 PHP fixtures (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing
