@@ -33,21 +33,52 @@ THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 The data files are the upstream's files, and keep the licences of their sources, which the
-upstream's README credits as follows.
+upstream's README credits as follows. The code of this module is MIT (LICENSE); the module with its
+data is distributed under MIT AND ODbL-1.0, as kit.toml records.
 
 Country data, regions and divisions (data/, data/countries/, data/translations/, divisions/data/):
-    countries/countries, https://github.com/countries/countries. Licence: MIT.
+    countries/countries, https://github.com/countries/countries. Licence: MIT. Its notice, as the
+    repository's LICENSE file reads:
+
+    Copyright (c) 2012-2015 hexorx
+    Copyright (c) 2015-2021 hexorx, rposborne
+    Copyright (c) 2022 hexorx, rposborne, pmor
+
+    MIT License
+
+    Permission is hereby granted, free of charge, to any person obtaining
+    a copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be
+    included in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+    NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+    LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+    WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 GeoJSON boundaries and SVG flags (geojson/data/, flags/data/):
     mledoze/countries, https://github.com/mledoze/countries. The database is under the Open Database
     License 1.0 and its contents under the Database Contents License 1.0; the texts are in
-    LICENSES/ODbL-1.0.txt and LICENSES/DBCL-1.0.txt.
+    LICENSES/ODbL-1.0.txt and LICENSES/DBCL-1.0.txt. The notice of the commit the upstream credits:
 
     "This dataset is made available under the Open Database License:
      http://opendatacommons.org/licenses/odbl/1.0/
 
     Any rights in individual contents of the database are licensed under the Database Contents License:
      http://opendatacommons.org/licenses/dbcl/1.0/"
+
+    The repository's README says today:
+
+    "Flags are not licensed under the ODbL license; see <https://en.wikipedia.org/wiki/Wikipedia:Copyright_on_emblems> for more information."
 
 The upstream's README names these further sources of its data:
     Currency data: http://www.currency-iso.org
@@ -60,10 +91,47 @@ The upstream's README names these further sources of its data:
     https://github.com/datasets/country-codes
     https://github.com/sripaulgit/country-codes
     https://github.com/alexrabarts/iso_country_codes
+    https://github.com/vincentarelbundock/countrycode
+    https://github.com/lukes/ISO-3166-Countries-with-Regional-Codes
 
 --------------------------------------------------------------------------------
 The time zone and locale tables in zones_gen.go
 
 Time zone names: IANA Time Zone Database, public domain (https://www.iana.org/time-zones).
-Locales by region: ICU data, Copyright (C) 2003 Unicode, Inc., under the Unicode License
-(https://www.unicode.org/license.txt).
+Locales by region: ICU 72.1 data, Copyright (c) 1991-2022 Unicode, Inc., under the licence in
+LICENSES/Unicode-ICU.txt, whose notice reads:
+
+    Copyright © 1991-2022 Unicode, Inc. All rights reserved.
+    Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+
+    Permission is hereby granted, free of charge, to any person obtaining
+    a copy of the Unicode data files and any associated documentation
+    (the "Data Files") or Unicode software and any associated documentation
+    (the "Software") to deal in the Data Files or Software
+    without restriction, including without limitation the rights to use,
+    copy, modify, merge, publish, distribute, and/or sell copies of
+    the Data Files or Software, and to permit persons to whom the Data Files
+    or Software are furnished to do so, provided that either
+    (a) this copyright and permission notice appear with all copies
+    of the Data Files or Software, or
+    (b) this copyright and permission notice appear in associated
+    Documentation.
+
+    THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
+    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+    WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+    NONINFRINGEMENT OF THIRD PARTY RIGHTS.
+    IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS
+    NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL
+    DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+    DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+    TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+    PERFORMANCE OF THE DATA FILES OR SOFTWARE.
+
+    Except as contained in this notice, the name of a copyright holder
+    shall not be used in advertising or otherwise to promote the sale,
+    use or other dealings in these Data Files or Software without prior
+    written authorization of the copyright holder.
+
+The country and currency code tables in internal/codetable/codetable_gen.go list the codes of the
+upstream's data files, which come from countries/countries (MIT) above.

@@ -203,7 +203,7 @@ func generate(upstream, fixtures string) ([]output, error) {
 
 	// The code tables.
 	tables := &bytes.Buffer{}
-	fmt.Fprintf(tables, header, fmt.Sprintf("%s %s (%s), commit %s,\n// resources/data/longlist.json and shortlist.json. Licence: MIT, Copyright (c) 2016-2021 Rinvex LLC;\n// the notice is kept in NOTICE at the module root.",
+	fmt.Fprintf(tables, header, fmt.Sprintf("%s %s (%s), commit %s,\n// resources/data/longlist.json and shortlist.json. Licence: MIT, Copyright (c) 2016-2021 Rinvex LLC;\n// the notice is kept in NOTICE at the module root. The data comes from countries/countries\n// (https://github.com/countries/countries), MIT, whose notice NOTICE keeps as well.",
 		upstreamPackage, upstreamVersion, upstreamURL, upstreamCommit))
 	fmt.Fprint(tables, "package codetable\n\n")
 	fmt.Fprintf(tables, "// Countries lists the ISO 3166-1 alpha-2 codes of the %d countries in the data,\n// lowercase and sorted.\n", len(codes))
@@ -311,7 +311,7 @@ func zoneTable(fixtures string, codes []string) ([]byte, error) {
 	source := fmt.Sprintf("the design vector in the shared PHP fixtures (testdata/conformance/timezones_locales.json):\n"+
 		"// every time zone with its country, and the locales of every region ICU knows, as %s %s listed them on\n"+
 		"// PHP %s with ICU %s and tzdata %s. The tables match the fixtures' own getter sweep for all %d countries.\n"+
-		"// ICU data: Copyright (C) 2003 Unicode, Inc., under the Unicode License (https://www.unicode.org/license.txt).\n"+
+		"// ICU data: Copyright (c) 1991-2022 Unicode, Inc.; the licence is LICENSES/Unicode-ICU.txt at the module root.\n"+
 		"// Time zone data: public domain (https://www.iana.org/time-zones).\n//\n%s",
 		upstreamPackage, upstreamVersion, manifest.PHP, manifest.ICU, tzdata, len(codes), commentLines(string(origin)))
 	out := &bytes.Buffer{}
