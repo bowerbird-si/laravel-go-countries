@@ -3,7 +3,7 @@
 // Source: the design vector in the shared PHP fixtures (testdata/conformance/timezones_locales.json):
 // every time zone with its country, and the locales of every region ICU knows, as rinvex/countries v9.1.0 listed them on
 // PHP 8.5.12 with ICU 72.1 and tzdata 2026.5 (2026c-0+deb12u1). The tables match the fixtures' own getter sweep for all 250 countries.
-// ICU data: Copyright (C) 2003 Unicode, Inc., under the Unicode License (https://www.unicode.org/license.txt).
+// ICU data: Copyright (c) 1991-2022 Unicode, Inc.; the licence is LICENSES/Unicode-ICU.txt at the module root.
 // Time zone data: public domain (https://www.iana.org/time-zones).
 //
 // Copied unchanged from https://github.com/bowerbird-si/laravel-rust-countries at 81356c29bfcf81966f26c8e9a98caddd685bca8a, path conformance/fixtures.

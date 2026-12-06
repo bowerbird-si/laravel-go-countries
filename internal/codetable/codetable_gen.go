@@ -2,7 +2,8 @@
 //
 // Source: rinvex/countries v9.1.0 (https://github.com/rinvex/countries), commit 7ece458023997be0a1ea2b547b3919818b70a6c1,
 // resources/data/longlist.json and shortlist.json. Licence: MIT, Copyright (c) 2016-2021 Rinvex LLC;
-// the notice is kept in NOTICE at the module root.
+// the notice is kept in NOTICE at the module root. The data comes from countries/countries
+// (https://github.com/countries/countries), MIT, whose notice NOTICE keeps as well.
 
 package codetable
 

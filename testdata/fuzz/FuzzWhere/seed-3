@@ -1,0 +1,5 @@
+go test fuzz v1
+string("currency.*.iso_4217_code")
+string("=")
+[]byte("[\"EGP\"]")
+
