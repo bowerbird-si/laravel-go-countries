@@ -79,7 +79,7 @@ func (e Extra) VATRates() VATRates {
 	if !ok {
 		return VATRates{}
 	}
-	var r VATRates
+	r := VATRates{record: obj}
 	r.standard, _ = attr.Float(entryValue(obj, "standard"))
 	if list, ok := entryValue(obj, "reduced").([]any); ok {
 		for _, rate := range list {
@@ -95,41 +95,26 @@ func (e Extra) VATRates() VATRates {
 
 // VATRates are a country's value-added tax rates, in percent, such as {Standard: 21, Reduced: [6, 12]}.
 // The zero value has no rates.
+//
+// A VATRates value marshals to the record the data holds, as PHP's getVatRates() returns it.
 type VATRates struct {
 	standard     float64
 	reduced      []float64
 	superReduced float64
 	parking      float64
+	record       *attr.Object
 }
 
 // IsZero reports whether there are no rates.
-func (v VATRates) IsZero() bool {
-	return v.standard == 0 && v.superReduced == 0 && v.parking == 0 && len(v.reduced) == 0
-}
+func (v VATRates) IsZero() bool { return v.record == nil }
 
-// MarshalJSON writes the rates under the upstream's names: standard, reduced, super_reduced and
-// parking, with null for a rate the country does not have, and null when there are no rates.
+// MarshalJSON writes the record the data holds: standard, reduced, super_reduced and parking as the
+// upstream has them, and null when there are no rates.
 func (v VATRates) MarshalJSON() ([]byte, error) {
-	if v.IsZero() {
+	if v.record == nil {
 		return []byte("null"), nil
 	}
-	obj := attr.New()
-	obj.Set("standard", v.standard)
-	reduced := make([]any, len(v.reduced))
-	for i, rate := range v.reduced {
-		reduced[i] = rate
-	}
-	obj.Set("reduced", reduced)
-	var superReduced, parking any
-	if v.superReduced != 0 {
-		superReduced = v.superReduced
-	}
-	if v.parking != 0 {
-		parking = v.parking
-	}
-	obj.Set("super_reduced", superReduced)
-	obj.Set("parking", parking)
-	return attr.Marshal(obj)
+	return attr.Marshal(v.record)
 }
 
 // Standard returns the standard rate, such as 21.

@@ -44,15 +44,9 @@ func (c Country) Alpha2() string { return c.text("iso_3166_1_alpha2") }
 // Alpha3 returns the ISO 3166-1 alpha-3 code, such as "NLD". PHP: getIsoAlpha3().
 func (c Country) Alpha3() string { return c.text("iso_3166_1_alpha3") }
 
-// NumericCode returns the ISO 3166-1 numeric code as a string, such as "528". PHP: getIsoNumeric().
-func (c Country) NumericCode() string {
-	if n, ok := c.found("iso_3166_1_numeric"); ok {
-		if i, ok := n.(int64); ok {
-			return fmt.Sprintf("%d", i)
-		}
-	}
-	return c.text("iso_3166_1_numeric")
-}
+// NumericCode returns the ISO 3166-1 numeric code as a string, such as "528". PHP: getIsoNumeric(),
+// which throws a TypeError where the data holds a number; here that gives "".
+func (c Country) NumericCode() string { return c.text("iso_3166_1_numeric") }
 
 // Name returns the common English name. PHP: getName().
 func (c Country) Name() string { return c.nestedOrFlat("name.common", "name") }
@@ -90,14 +84,18 @@ func (c Country) NativeOfficialNameIn(lang string) string {
 	return c.nativeName("official", "native_official_name", lang)
 }
 
-// nativeName is PHP's get("name.native.{$lang}.{$field}") ?? current(name.native)[field] ?? get($flat).
+// nativeName is PHP's getNativeName($languageCode): get("name.native.{$lang}.{$field}"), with the
+// code in lower case or empty, ?? current(name.native)[field] ?? get($flat).
 func (c Country) nativeName(field, flat, lang string) string {
-	// PHP: $languageCode ? mb_strtolower($languageCode) : null, and a null code finds nothing. A null
-	// the path reaches falls through too, as PHP's ?? does.
+	// PHP: $languageCode ? mb_strtolower($languageCode) : null, which leaves the path with an empty
+	// segment, such as "name.native..common": get() finds a literal key spelled that way and otherwise
+	// nothing. A null the path reaches falls through too, as PHP's ?? does.
+	key := "name.native.." + field
 	if phpcmp.Truthy(lang) {
-		if v, ok := c.found("name.native." + codetable.Lower(lang) + "." + field); ok && v != nil {
-			return asString(v)
-		}
+		key = "name.native." + codetable.Lower(lang) + "." + field
+	}
+	if v, ok := c.found(key); ok && v != nil {
+		return asString(v)
 	}
 	if natives, ok := c.found("name.native"); ok {
 		if first, ok := attr.First(natives); ok {
@@ -142,8 +140,11 @@ func (c Country) TLD() string {
 func (c Country) TLDs() []string { return attr.Strings(c.raw("tld")) }
 
 // Language returns the name in English of the country's first official language. PHP:
-// getLanguage().
+// getLanguage(), whose empty code leaves the path "languages.", where get() finds a literal key.
 func (c Country) Language() string {
+	if v, ok := c.found("languages."); ok && phpcmp.Truthy(v) {
+		return asString(v)
+	}
 	if v, ok := attr.First(c.array("languages")); ok && phpcmp.Truthy(v) {
 		return asString(v)
 	}
@@ -237,18 +238,26 @@ func (c Country) Currency() Currency { return c.currency("") }
 func (c Country) CurrencyIn(code string) Currency { return c.currency(code) }
 
 func (c Country) currency(code string) Currency {
+	// PHP: get("currency.{$currency}") ?: current(get('currency', [])) ?: null, with the code in upper
+	// case or empty, which leaves the path "currency.", where get() finds a literal key.
 	if phpcmp.Truthy(code) {
 		code = codetable.Upper(code)
 		if v, ok := c.found("currency." + code); ok && phpcmp.Truthy(v) {
 			return currencyFrom(code, v)
 		}
+	} else if v, ok := c.found("currency."); ok && phpcmp.Truthy(v) {
+		return currencyFrom("", v)
 	}
-	// PHP: current(get('currency', [])) ?: null, which throws a TypeError for the short list's scalar.
+	// current() takes the first element of whatever array the attribute holds. The short list's scalar
+	// throws a TypeError there; here it is the code.
 	switch currencies := c.raw("currency").(type) {
+	case []any:
+		if len(currencies) > 0 && phpcmp.Truthy(currencies[0]) {
+			return currencyFrom("", currencies[0])
+		}
 	case *attr.Object:
-		if currencies.Len() > 0 {
-			code, first := currencies.At(0)
-			return currencyFrom(code, first)
+		if key, first := currencies.At(0); currencies.Len() > 0 && phpcmp.Truthy(first) {
+			return currencyFrom(key, first)
 		}
 	case string:
 		if currencies != "" {

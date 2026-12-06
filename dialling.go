@@ -18,9 +18,9 @@ func (d Dialling) CallingCode() string {
 		return asString(v)
 	}
 	switch legacy := d.c.raw("calling_code").(type) {
-	case []any:
-		if len(legacy) > 0 && phpcmp.Truthy(legacy[0]) {
-			return asString(legacy[0])
+	case []any, *attr.Object:
+		if v, ok := attr.First(legacy); ok && phpcmp.Truthy(v) {
+			return asString(v)
 		}
 	case string:
 		return legacy

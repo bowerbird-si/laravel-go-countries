@@ -14,8 +14,9 @@ const (
 	True
 )
 
-// Known reports whether the data sets the value.
-func (t Tristate) Known() bool { return t != Unknown }
+// Known reports whether the data sets the value: True or False, and not Unknown or a value no data
+// gives.
+func (t Tristate) Known() bool { return t == True || t == False }
 
 // True reports whether the data sets the value to true. Unknown is not true.
 func (t Tristate) True() bool { return t == True }
@@ -23,8 +24,8 @@ func (t Tristate) True() bool { return t == True }
 // False reports whether the data sets the value to false. Unknown is not false.
 func (t Tristate) False() bool { return t == False }
 
-// IsZero reports whether the value is Unknown.
-func (t Tristate) IsZero() bool { return t == Unknown }
+// IsZero reports whether the value is unknown: Unknown, or a value no data gives.
+func (t Tristate) IsZero() bool { return !t.Known() }
 
 // String returns "true", "false" or "" for an unknown value.
 func (t Tristate) String() string {

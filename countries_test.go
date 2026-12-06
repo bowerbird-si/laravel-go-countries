@@ -686,3 +686,152 @@ func TestConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// A Tristate no data gives is unknown in every sense.
+func TestTristateOfNoData(t *testing.T) {
+	v := countries.Tristate(99)
+	if v.Known() || v.True() || v.False() || !v.IsZero() || v.String() != "" {
+		t.Errorf("Tristate(99): Known %v, True %v, False %v, IsZero %v, %q", v.Known(), v.True(), v.False(), v.IsZero(), v.String())
+	}
+	if b, _ := json.Marshal(v); string(b) != "null" {
+		t.Errorf("json of Tristate(99) = %s, want null", b)
+	}
+}
+
+// A currency is the record the data holds, as PHP's getCurrency() returns that array: the JSON
+// keeps a zero-padded numeric code, a key that is not an ISO 4217 field, and a field left out.
+func TestCurrencyKeepsTheRecord(t *testing.T) {
+	cc, _ := countries.Lookup("cc")
+	aud := cc.Currency()
+	if aud.Code() != "AUD" || aud.Numeric() != 36 || aud.Name() != "Australian dollar" || aud.MinorUnit() != 2 {
+		t.Errorf("AUD: %q %v %q %v", aud.Code(), aud.Numeric(), aud.Name(), aud.MinorUnit())
+	}
+	if b, _ := json.Marshal(aud); string(b) != `{"iso_4217_code":"AUD","iso_4217_name":"Australian dollar","iso_4217_numeric":"036","iso_4217_minor_unit":2}` {
+		t.Errorf("AUD JSON = %s", b)
+	}
+	eg := egypt(t)
+	literal, err := eg.With("currency.USD", json.RawMessage(`{"iso_4217_code": "USD", "literal": true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(literal.CurrencyIn("usd")); string(b) != `{"iso_4217_code":"USD","literal":true}` {
+		t.Errorf("a record with another key: JSON = %s", b)
+	}
+	partial, _ := eg.With("currency", json.RawMessage(`{"EUR": {"iso_4217_code": "EUR"}, "USD": {"iso_4217_code": "USD"}}`))
+	if b, _ := json.Marshal(partial.CurrencyIn("usd")); string(b) != `{"iso_4217_code":"USD"}` {
+		t.Errorf("a record that leaves fields out: JSON = %s", b)
+	}
+	if b, _ := json.Marshal(partial.Currency()); string(b) != `{"iso_4217_code":"EUR"}` {
+		t.Errorf("the first of two: JSON = %s", b)
+	}
+
+	// The code is the one inside the record, and a record of the four fields is still a value.
+	renamed, _ := eg.With("currency.XXX", json.RawMessage(`{"iso_4217_code": "EGP", "iso_4217_numeric": 818, "iso_4217_name": "Egyptian Pound", "iso_4217_minor_unit": 2}`))
+	if c := renamed.CurrencyIn("xxx"); c.Code() != "EGP" || c != eg.Currency() {
+		t.Errorf("a record under another key: %q, equal to EGP: %v", c.Code(), c == eg.Currency())
+	}
+	// A record of the usual shape is the same value wherever it was read.
+	if all := countries.All(); !slices.ContainsFunc(all, func(c countries.Country) bool { return c.Alpha2() == "EG" && c.Currency() == eg.Currency() }) {
+		t.Error("Egypt's currency differs between its own file and the long list")
+	}
+
+	// The short list keeps the code as a scalar, where PHP's getter throws.
+	scalar, _ := eg.With("currency", "EGP")
+	if b, _ := json.Marshal(scalar.Currency()); string(b) != `{"iso_4217_code":"EGP"}` {
+		t.Errorf("a scalar currency: JSON = %s", b)
+	}
+}
+
+// VAT rates marshal to the record as PHP's getVatRates() returns it: integers and floats as the
+// data has them.
+func TestVATRatesKeepTheRecord(t *testing.T) {
+	for code, want := range map[string]string{
+		"at": `{"standard":20,"reduced":[10],"super_reduced":null,"parking":12}`,
+		"fr": `{"standard":20,"reduced":[5.5,10],"super_reduced":2.1,"parking":null}`,
+	} {
+		c, err := countries.Lookup(code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := json.Marshal(c.Extra().VATRates()); string(b) != want {
+			t.Errorf("%s VAT JSON = %s, want %s", code, b, want)
+		}
+	}
+}
+
+// PHP's getters read whatever the record holds, also in shapes the shipped data never uses: a
+// currency list, a calling code in an associative array, and the literal keys an empty code leaves
+// in their path.
+func TestGettersReadTheShapesTheDataNeverUses(t *testing.T) {
+	eg := egypt(t)
+	list, err := eg.With("currency", json.RawMessage(`[{"iso_4217_code": "USD"}, {"iso_4217_code": "EUR"}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := list.Currency(); c.Code() != "USD" {
+		t.Errorf("the first of a currency list: %q", c.Code())
+	}
+	if keys := list.Currencies().Keys(); !slices.Equal(keys, []string{"0", "1"}) {
+		t.Errorf("the keys of a currency list: %v", keys)
+	}
+	assoc, _ := eg.With("dialling", json.RawMessage(`{"calling_code": {"main": "211"}}`))
+	if assoc.Dialling().CallingCode() != "211" {
+		t.Errorf("the first of an associative calling_code map: %q", assoc.Dialling().CallingCode())
+	}
+	legacy, _ := eg.With("dialling", nil)
+	legacy, _ = legacy.With("calling_code", map[string]any{"first": "20"})
+	if legacy.Dialling().CallingCode() != "20" {
+		t.Errorf("the first of the short list's legacy map: %q", legacy.Dialling().CallingCode())
+	}
+
+	literal, _ := eg.With("name.native..common", "literal-empty")
+	if literal.NativeName() != "literal-empty" || literal.NativeNameIn("ara") != eg.NativeNameIn("ara") {
+		t.Errorf("a literal name.native..common key: NativeName %q, NativeNameIn(ara) %q", literal.NativeName(), literal.NativeNameIn("ara"))
+	}
+	language, _ := eg.With("languages.", "LITERAL")
+	if language.Language() != "LITERAL" || language.LanguageIn("ara") != eg.LanguageIn("ara") {
+		t.Errorf("a literal languages. key: Language %q, LanguageIn(ara) %q", language.Language(), language.LanguageIn("ara"))
+	}
+	currency, _ := eg.With("currency.", json.RawMessage(`{"iso_4217_code": "XXX"}`))
+	if currency.Currency().Code() != "XXX" {
+		t.Errorf("a literal currency. key: %q", currency.Currency().Code())
+	}
+	if c := currency.CurrencyIn("chf"); c.Code() != "EGP" {
+		t.Errorf("CurrencyIn(chf) with a literal currency. key: %q, want the first currency, as PHP falls back", c.Code())
+	}
+}
+
+// New refuses a code that is not a string, where PHP's untyped getters pass it through and the
+// country fails later; a string getter given a number answers "", where PHP's getter throws.
+func TestRecordsPHPCannotBuildAreRefused(t *testing.T) {
+	attrs := egypt(t).Attributes()
+	attrs["iso_3166_1_alpha2"] = 123
+	if _, err := countries.New(attrs); !errors.Is(err, countries.ErrMissingAttributes) {
+		t.Errorf("New with alpha-2 123: %v, want ErrMissingAttributes", err)
+	}
+	if _, err := egypt(t).With("iso_3166_1_alpha2", 123); !errors.Is(err, countries.ErrMissingAttributes) {
+		t.Errorf("With alpha-2 123: %v, want ErrMissingAttributes", err)
+	}
+	set, err := egypt(t).With("iso_3166_1_numeric", 123)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.NumericCode() != "" {
+		t.Errorf("NumericCode() with 123 = %q, want \"\"", set.NumericCode())
+	}
+}
+
+// Where reads a JSON object whose keys are 0 to n-1 as the list PHP's json_decode makes of it, and
+// it reports a path past its limits instead of comparing it.
+func TestWhereReadsJSONAsPHPDecodesIt(t *testing.T) {
+	got, err := countries.Where("dialling.calling_code", "===", json.RawMessage(`{"0":"20"}`))
+	if err != nil || len(got) != 1 || got[0].Alpha2() != "EG" {
+		t.Errorf(`Where === {"0":"20"}: %d countries %v, %v; want Egypt`, len(got), got, err)
+	}
+	if _, err := countries.Where(strings.Repeat("a", 513), "=", 1); !errors.Is(err, countries.ErrInvalidPath) {
+		t.Errorf("a 513-byte path: %v, want ErrInvalidPath", err)
+	}
+	if _, err := countries.Where(strings.TrimSuffix(strings.Repeat("a.", 33), "."), "=", 1); !errors.Is(err, countries.ErrInvalidPath) {
+		t.Errorf("a path of 33 segments: %v, want ErrInvalidPath", err)
+	}
+}
