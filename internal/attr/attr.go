@@ -1,0 +1,593 @@
+// Package attr stores the attributes of a country record as the tree of values PHP's json_decode
+// produces: null, bool, string, int, float, list and associative array. Every array keeps its key
+// order, and an int stays an int, because PHP's current(), === and first-entry fallbacks depend on
+// both.
+package attr
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"iter"
+	"math"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// Limits bound the work one Parse or FromGo call does, for input that comes from outside this module.
+const (
+	// MaxInput is the largest JSON document Parse accepts.
+	MaxInput = 16 << 20
+	// MaxDepth is the deepest nesting Parse and FromGo accept.
+	MaxDepth = 64
+	// MaxNodes is the most values one Parse or FromGo call creates.
+	MaxNodes = 1 << 20
+)
+
+// Errors returned by Parse and FromGo.
+var (
+	ErrTooLarge    = errors.New("attr: value is too large")
+	ErrTooDeep     = errors.New("attr: value is nested too deeply")
+	ErrUnsupported = errors.New("attr: value is not a JSON-compatible Go value")
+)
+
+// A value in a tree is one of: nil, bool, string, int64, float64, []any (a list) or *Object (an
+// associative array).
+//
+// PHP keeps lists and associative arrays in one type. Here a JSON array is a []any whose keys are
+// its indexes, and a JSON object is an *Object; Has, First and Equal accept either, so code that
+// reads a value never needs to know which it is.
+
+// Object is an associative array (a JSON object) that keeps its keys in insertion order.
+type Object struct {
+	keys []string
+	vals []any
+}
+
+// New returns an empty Object.
+func New() *Object { return &Object{} }
+
+// Len returns the number of keys.
+func (o *Object) Len() int { return len(o.keys) }
+
+// Keys returns the keys in order, as a fresh slice.
+func (o *Object) Keys() []string { return slices.Clone(o.keys) }
+
+// At returns the key and value at position i.
+func (o *Object) At(i int) (string, any) { return o.keys[i], o.vals[i] }
+
+// Get returns the value stored under key and whether the key exists, as PHP's array_key_exists: a
+// key that exists with a null value is found.
+func (o *Object) Get(key string) (any, bool) {
+	for i, k := range o.keys {
+		if k == key {
+			return o.vals[i], true
+		}
+	}
+	return nil, false
+}
+
+// Set stores value under key, keeping the key's position when it exists and appending it otherwise.
+func (o *Object) Set(key string, value any) {
+	for i, k := range o.keys {
+		if k == key {
+			o.vals[i] = value
+			return
+		}
+	}
+	o.keys = append(o.keys, key)
+	o.vals = append(o.vals, value)
+}
+
+// All iterates the keys and values in order.
+func (o *Object) All() iter.Seq2[string, any] {
+	return func(yield func(string, any) bool) {
+		for i := range o.keys {
+			if !yield(o.keys[i], o.vals[i]) {
+				return
+			}
+		}
+	}
+}
+
+// Clone returns a shallow copy: new key and value slices around the same values.
+func (o *Object) Clone() *Object {
+	return &Object{keys: slices.Clone(o.keys), vals: slices.Clone(o.vals)}
+}
+
+// IsArray reports whether v is a list or an associative array.
+func IsArray(v any) bool {
+	switch v.(type) {
+	case []any, *Object:
+		return true
+	}
+	return false
+}
+
+// Count returns the number of elements of a list or associative array, and 0 for anything else.
+func Count(v any) int {
+	switch x := v.(type) {
+	case []any:
+		return len(x)
+	case *Object:
+		return x.Len()
+	}
+	return 0
+}
+
+// Has is PHP's array_key_exists on a list or associative array. In a list, key addresses an element
+// when it is the decimal form of its index, as PHP converts such string keys to integers.
+func Has(v any, key string) (any, bool) {
+	switch x := v.(type) {
+	case []any:
+		i, ok := listIndex(key, len(x))
+		if !ok {
+			return nil, false
+		}
+		return x[i], true
+	case *Object:
+		return x.Get(key)
+	}
+	return nil, false
+}
+
+// First is PHP's current(): the first element of a list or associative array, and false for an
+// empty one.
+func First(v any) (any, bool) {
+	switch x := v.(type) {
+	case []any:
+		if len(x) > 0 {
+			return x[0], true
+		}
+	case *Object:
+		if len(x.vals) > 0 {
+			return x.vals[0], true
+		}
+	}
+	return nil, false
+}
+
+// Each calls fn for every element of a list or associative array in order, with the key: the index
+// as a decimal string for a list, the key for an associative array. It stops when fn returns false.
+func Each(v any, fn func(key string, value any) bool) {
+	switch x := v.(type) {
+	case []any:
+		for i, item := range x {
+			if !fn(strconv.Itoa(i), item) {
+				return
+			}
+		}
+	case *Object:
+		for i := range x.keys {
+			if !fn(x.keys[i], x.vals[i]) {
+				return
+			}
+		}
+	}
+}
+
+// String returns v as a string when it is one.
+func String(v any) (string, bool) {
+	s, ok := v.(string)
+	return s, ok
+}
+
+// Int returns v as an int when it is an int64.
+func Int(v any) (int, bool) {
+	i, ok := v.(int64)
+	return int(i), ok
+}
+
+// Float returns v as a float when it is an int64 or a float64.
+func Float(v any) (float64, bool) {
+	switch x := v.(type) {
+	case int64:
+		return float64(x), true
+	case float64:
+		return x, true
+	}
+	return 0, false
+}
+
+// Strings returns the list v as strings; elements that are not strings are left out. A value that
+// is not a list gives nil, and an empty list an empty, non-nil slice: PHP's null against [].
+func Strings(v any) []string {
+	list, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Ints returns the list v as ints; elements that are not ints are left out. A value that is not a
+// list gives nil, and an empty list an empty, non-nil slice.
+func Ints(v any) []int {
+	list, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]int, 0, len(list))
+	for _, item := range list {
+		if i, ok := item.(int64); ok {
+			out = append(out, int(i))
+		}
+	}
+	return out
+}
+
+// listIndex parses key as a list index. PHP turns a decimal string into an integer key only when
+// the string is that integer's canonical form.
+func listIndex(key string, length int) (int, bool) {
+	i, err := strconv.Atoi(key)
+	if err != nil || i < 0 || i >= length || strconv.Itoa(i) != key {
+		return 0, false
+	}
+	return i, true
+}
+
+// Parse decodes a JSON object into an ordered tree. Integer literals become int64 and every other
+// number float64, as PHP's json_decode does; a duplicate key keeps its position and takes the last
+// value.
+func Parse(data []byte) (*Object, error) {
+	v, err := ParseValue(data)
+	if err != nil {
+		return nil, err
+	}
+	obj, ok := v.(*Object)
+	if !ok {
+		return nil, errors.New("attr: expected a JSON object")
+	}
+	return obj, nil
+}
+
+// ParseValue decodes any JSON document into an ordered tree, with the same rules as Parse. The
+// translations of two countries and the divisions of two others are JSON arrays upstream.
+func ParseValue(data []byte) (any, error) {
+	if len(data) > MaxInput {
+		return nil, ErrTooLarge
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	nodes := 0
+	v, err := parseValue(dec, 0, &nodes)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("attr: unexpected data after the JSON value")
+		}
+		return nil, err
+	}
+	return v, nil
+}
+
+func parseValue(dec *json.Decoder, depth int, nodes *int) (any, error) {
+	*nodes++
+	if *nodes > MaxNodes {
+		return nil, ErrTooLarge
+	}
+	if depth > MaxDepth {
+		return nil, ErrTooDeep
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	switch t := tok.(type) {
+	case json.Delim:
+		switch t {
+		case '{':
+			return parseObject(dec, depth, nodes)
+		case '[':
+			return parseList(dec, depth, nodes)
+		}
+		return nil, fmt.Errorf("attr: unexpected %q", t)
+	case json.Number:
+		return number(string(t))
+	case string:
+		return t, nil
+	case bool, nil:
+		return t, nil
+	}
+	return nil, fmt.Errorf("attr: unexpected token %T", tok)
+}
+
+func parseObject(dec *json.Decoder, depth int, nodes *int) (any, error) {
+	obj := New()
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, errors.New("attr: invalid object key")
+		}
+		val, err := parseValue(dec, depth+1, nodes)
+		if err != nil {
+			return nil, err
+		}
+		obj.Set(key, val)
+	}
+	if _, err := dec.Token(); err != nil { // the closing brace
+		return nil, err
+	}
+	return obj, nil
+}
+
+func parseList(dec *json.Decoder, depth int, nodes *int) (any, error) {
+	list := []any{}
+	for dec.More() {
+		val, err := parseValue(dec, depth+1, nodes)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, val)
+	}
+	if _, err := dec.Token(); err != nil { // the closing bracket
+		return nil, err
+	}
+	return list, nil
+}
+
+// number keeps PHP's kinds: an integer literal is an int64, anything else a float64.
+func number(literal string) (any, error) {
+	if !strings.ContainsAny(literal, ".eE") {
+		if i, err := strconv.ParseInt(literal, 10, 64); err == nil {
+			return i, nil
+		}
+	}
+	f, err := strconv.ParseFloat(literal, 64)
+	if err != nil {
+		return nil, fmt.Errorf("attr: invalid number %q", literal)
+	}
+	return f, nil
+}
+
+// Marshal returns v as compact JSON: object keys keep their order, an int64 is written without a
+// fraction and a float64 with the digits that round-trip.
+func Marshal(v any) ([]byte, error) { return Append(nil, v) }
+
+// Append writes v as compact JSON to dst.
+func Append(dst []byte, v any) ([]byte, error) {
+	switch x := v.(type) {
+	case nil:
+		return append(dst, "null"...), nil
+	case bool:
+		return strconv.AppendBool(dst, x), nil
+	case string:
+		return appendString(dst, x), nil
+	case int64:
+		return strconv.AppendInt(dst, x, 10), nil
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return nil, fmt.Errorf("%w: %v", ErrUnsupported, x)
+		}
+		return strconv.AppendFloat(dst, x, 'g', -1, 64), nil
+	case []any:
+		dst = append(dst, '[')
+		for i, item := range x {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			var err error
+			if dst, err = Append(dst, item); err != nil {
+				return nil, err
+			}
+		}
+		return append(dst, ']'), nil
+	case *Object:
+		dst = append(dst, '{')
+		for i := range x.keys {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			dst = appendString(dst, x.keys[i])
+			dst = append(dst, ':')
+			var err error
+			if dst, err = Append(dst, x.vals[i]); err != nil {
+				return nil, err
+			}
+		}
+		return append(dst, '}'), nil
+	}
+	return nil, fmt.Errorf("%w: %T", ErrUnsupported, v)
+}
+
+// appendString escapes only what JSON requires, so text stays readable and non-ASCII is not escaped.
+func appendString(dst []byte, s string) []byte {
+	const hex = "0123456789abcdef"
+	dst = append(dst, '"')
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			switch c {
+			case '"', '\\':
+				dst = append(dst, '\\', c)
+			case '\n':
+				dst = append(dst, '\\', 'n')
+			case '\r':
+				dst = append(dst, '\\', 'r')
+			case '\t':
+				dst = append(dst, '\\', 't')
+			case '\b':
+				dst = append(dst, '\\', 'b')
+			case '\f':
+				dst = append(dst, '\\', 'f')
+			default:
+				if c < 0x20 {
+					dst = append(dst, '\\', 'u', '0', '0', hex[c>>4], hex[c&0xF])
+				} else {
+					dst = append(dst, c)
+				}
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			dst = append(dst, `\ufffd`...)
+		} else {
+			dst = append(dst, s[i:i+size]...)
+		}
+		i += size
+	}
+	return append(dst, '"')
+}
+
+// ToGo returns a deep copy of v in plain Go values: map[string]any for an associative array, []any
+// for a list, and the scalars as they are.
+func ToGo(v any) any {
+	switch x := v.(type) {
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = ToGo(item)
+		}
+		return out
+	case *Object:
+		out := make(map[string]any, len(x.keys))
+		for i := range x.keys {
+			out[x.keys[i]] = ToGo(x.vals[i])
+		}
+		return out
+	}
+	return v
+}
+
+// FromGo converts a Go value into a tree value. Strings, booleans, floats and integers of every
+// width convert; a nil pointer, slice or map becomes null; slices and arrays become lists and maps
+// with string keys become associative arrays in key order. A json.RawMessage converts as the JSON
+// it holds, which keeps the order of an object's keys where a Go map cannot. Anything else, a
+// non-finite float, a cycle or a value past the limits, is an error.
+func FromGo(v any) (any, error) {
+	nodes := 0
+	return fromGo(reflect.ValueOf(v), 0, &nodes)
+}
+
+var rawMessageType = reflect.TypeOf(json.RawMessage(nil))
+
+func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
+	*nodes++
+	if *nodes > MaxNodes {
+		return nil, ErrTooLarge
+	}
+	if depth > MaxDepth {
+		return nil, ErrTooDeep
+	}
+	if !rv.IsValid() {
+		return nil, nil
+	}
+	if rv.Type() == rawMessageType {
+		return ParseValue(rv.Bytes())
+	}
+	switch rv.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		if rv.IsNil() {
+			return nil, nil
+		}
+		return fromGo(rv.Elem(), depth+1, nodes)
+	case reflect.String:
+		return rv.String(), nil
+	case reflect.Bool:
+		return rv.Bool(), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return rv.Int(), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		u := rv.Uint()
+		if u > math.MaxInt64 {
+			return nil, fmt.Errorf("%w: integer %d is too large", ErrUnsupported, u)
+		}
+		return int64(u), nil
+	case reflect.Float32, reflect.Float64:
+		f := rv.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, fmt.Errorf("%w: %v", ErrUnsupported, f)
+		}
+		return f, nil
+	case reflect.Slice:
+		if rv.IsNil() {
+			return []any{}, nil
+		}
+		return fromGoList(rv, depth, nodes)
+	case reflect.Array:
+		return fromGoList(rv, depth, nodes)
+	case reflect.Map:
+		if rv.Type().Key().Kind() != reflect.String {
+			return nil, fmt.Errorf("%w: map with %s keys", ErrUnsupported, rv.Type().Key())
+		}
+		if rv.IsNil() {
+			return nil, nil
+		}
+		keys := make([]reflect.Value, rv.Len())
+		for i, key := range rv.MapKeys() {
+			keys[i] = key
+		}
+		slices.SortFunc(keys, func(a, b reflect.Value) int { return strings.Compare(a.String(), b.String()) })
+		obj := New()
+		for _, key := range keys {
+			val, err := fromGo(rv.MapIndex(key), depth+1, nodes)
+			if err != nil {
+				return nil, err
+			}
+			obj.Set(key.String(), val)
+		}
+		return obj, nil
+	}
+	return nil, fmt.Errorf("%w: %s", ErrUnsupported, rv.Type())
+}
+
+func fromGoList(rv reflect.Value, depth int, nodes *int) (any, error) {
+	out := make([]any, rv.Len())
+	for i := range out {
+		val, err := fromGo(rv.Index(i), depth+1, nodes)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = val
+	}
+	return out, nil
+}
+
+// Equal reports whether a and b hold the same values with the same types: lists in the same order,
+// associative arrays with the same keys in any order.
+func Equal(a, b any) bool {
+	switch x := a.(type) {
+	case []any:
+		y, ok := b.([]any)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for i := range x {
+			if !Equal(x[i], y[i]) {
+				return false
+			}
+		}
+		return true
+	case *Object:
+		y, ok := b.(*Object)
+		if !ok || len(x.keys) != len(y.keys) {
+			return false
+		}
+		for i := range x.keys {
+			val, ok := y.Get(x.keys[i])
+			if !ok || !Equal(x.vals[i], val) {
+				return false
+			}
+		}
+		return true
+	}
+	return a == b
+}
