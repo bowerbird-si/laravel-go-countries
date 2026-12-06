@@ -17,14 +17,794 @@ source = "github.com/bowerbird-si/laravel-rust-countries@81356c29bfcf81966f26c8e
 path = "testdata/conformance"
 
 [parity]
-level = "partial"
-verified = 2026-12-04
+level = "full"
+verified = 2026-12-05
 
-# The ability rows come from the owner: `scripts/kit parity sync` adds them as planned rows. Set each
-# row's status and tests for this port; the ids stay the owner's.
+# Test paths, in full:
+#   conformance_test.go     = the root package's conformance suite, one Test per fixture file
+#   countries_test.go       = the root package's own tests
+#   where_internal_test.go  = CountryLoader::get(), pluck() and collapse(), and the embedded files
+#   internal/phpcmp         = PHP's comparison operators, on the shared comparison matrix
+#   countryrule/            = the two validation rules
+# A sweep case is `getters-<source>:<code>`: every getter of that country, from that list.
+
+# --- CountryLoader ---
 
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of rinvex/countries"
-status = "planned"
+id = "countries.loader.country"
+upstream = "CountryLoader::country($code, $hydrate = true)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceLists",
+    "testdata/conformance/country_file.jsonl#country-file:eg",
+    "conformance_test.go::TestConformanceGetters/getters-country:nl",
+]
 core = true
+
+[[ability]]
+id = "countries.loader.country_raw"
+upstream = "CountryLoader::country($code, false)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceLoader",
+    "testdata/conformance/loader.json#helper-country",
+]
+
+[[ability]]
+id = "countries.loader.country_path"
+upstream = "CountryLoader::country($code) and CountryLoader::getFile($filePath) with `..` in the code"
+status = "diverged"
+reason = "PHP concatenates the code into a file path, so a code such as `../translations/eg` makes it read and return another of the package's JSON files, or any other `*.json` it can reach. Lookup reads embedded data and takes country codes only: a path-like code is an unknown code, and errors.Is reports ErrInvalidCountry."
+tests = [
+    "conformance_test.go::TestConformanceLoader",
+    "testdata/conformance/loader.json#country-traversal-translations-raw",
+]
+
+[[ability]]
+id = "countries.loader.invalid_country"
+upstream = "CountryLoaderException::invalidCountry()"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceLoader",
+    "testdata/conformance/loader.json#country-unknown-xx",
+    "countries_test.go::TestLookupIgnoresCase",
+]
+core = true
+
+[[ability]]
+id = "countries.loader.countries"
+upstream = "CountryLoader::countries($longlist = false, $hydrate = false)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceLists",
+    "testdata/conformance/shortlist.jsonl#shortlist:eg",
+    "testdata/conformance/longlist.jsonl#longlist:sg",
+]
+core = true
+
+[[ability]]
+id = "countries.loader.countries_shortlist_hydrated"
+upstream = "CountryLoader::countries(false, true): getCurrency(), getCurrencies() and getCallingCode() on a short-list record"
+status = "diverged"
+reason = "The short list stores the calling code and the currency as plain values, so these three getters throw a TypeError on every short-list country in PHP. The port's Shortlist records return the calling code, the currency by its code, and a currency list of that one entry."
+tests = [
+    "conformance_test.go::TestConformanceGetters/getters-shortlist:eg",
+    "conformance_test.go::TestConformanceCountryByCode/country-currency-shortlist-shape",
+]
+
+[[ability]]
+id = "countries.loader.where"
+upstream = "CountryLoader::where($key, $operator, $value), with operatorForWhere(), get(), pluck() and collapse()"
+status = "diverged"
+reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. Every other case follows PHP: the operators with their conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
+tests = [
+    "conformance_test.go::TestConformanceWhere",
+    "testdata/conformance/where.json#where-unknown-operator-falls-back-to-equality",
+    "testdata/conformance/where.json#where-gt-whole-geo-reordered",
+    "where_internal_test.go::TestConformanceLoaderGet",
+    "internal/phpcmp/comparison_test.go::TestConformanceComparison",
+]
+core = true
+
+[[ability]]
+id = "countries.loader.currencies"
+upstream = "CurrencyLoader::currencies($longlist = false)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceLoader",
+    "testdata/conformance/loader.json#currency-loader-longlist",
+    "countries_test.go::TestCurrencies",
+]
+core = true
+
+# --- The helper functions, package-level functions here ---
+
+[[ability]]
+id = "countries.helpers.country"
+upstream = "the helper `country($code, $hydrate = true)`"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceLoader",
+    "testdata/conformance/loader.json#helper-country-hydrated",
+]
+core = true
+
+[[ability]]
+id = "countries.helpers.countries"
+upstream = "the helper `countries($longlist = false, $hydrate = false)`"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceLoader",
+    "testdata/conformance/loader.json#helper-countries",
+    "testdata/conformance/loader.json#helper-countries-longlist",
+]
+core = true
+
+[[ability]]
+id = "countries.helpers.currencies"
+upstream = "the helper `currencies($longlist = false)`"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceLoader",
+    "testdata/conformance/loader.json#helper-currencies-longlist",
+]
+
+# --- Country: attributes ---
+
+[[ability]]
+id = "countries.country.construct"
+upstream = "Country::__construct($attributes)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceCountryConstruct",
+    "testdata/conformance/country.json#construct-shortlist-shape",
+    "countries_test.go::TestNew",
+]
+
+[[ability]]
+id = "countries.country.construct_mistyped"
+upstream = "Country::__construct($attributes) when a mandatory getter returns something other than a string"
+status = "diverged"
+reason = "PHP throws a TypeError from the mandatory getter. New reports ErrMissingAttributes for every record it cannot build, whatever the reason."
+tests = [
+    "conformance_test.go::TestConformanceCountryConstruct",
+    "testdata/conformance/country.json#construct-name-without-common-key",
+]
+
+[[ability]]
+id = "countries.country.set_attributes"
+upstream = "Country::setAttributes($attributes)"
+status = "diverged"
+reason = "PHP's setAttributes() replaces every attribute without the constructor's check, on an object that changes in place. A Country never changes in the port: New builds one from a whole record and keeps the check, and With returns a copy with one attribute set."
+tests = [
+    "conformance_test.go::TestConformanceCountryAttributes",
+    "testdata/conformance/country.json#country-set-attributes-replaces-without-validation",
+]
+
+[[ability]]
+id = "countries.country.get_attributes"
+upstream = "Country::getAttributes()"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceCountryAttributes",
+    "testdata/conformance/country.json#country-get-attributes",
+]
+
+[[ability]]
+id = "countries.country.set"
+upstream = "Country::set($key, $value)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceCountryAttributes",
+    "testdata/conformance/country.json#country-set-literal-dotted-key",
+    "countries_test.go::TestWithCopies",
+]
+
+[[ability]]
+id = "countries.country.get"
+upstream = "Country::get($key, $default = null)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceCountryAttributes",
+    "testdata/conformance/country.json#country-get:geo.borders.00",
+    "countries_test.go::TestGet",
+]
+core = true
+
+# --- Country: names and codes ---
+
+[[ability]]
+id = "countries.country.get_name"
+upstream = "Country::getName()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+core = true
+
+[[ability]]
+id = "countries.country.get_official_name"
+upstream = "Country::getOfficialName()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_shortlist.jsonl#getters-shortlist:be"]
+
+[[ability]]
+id = "countries.country.get_native_name"
+upstream = "Country::getNativeName($languageCode = null)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceCountryByCode",
+    "testdata/conformance/country.json#country-native-name-literal-dotted-key",
+    "countries_test.go::TestNamesAndLanguagesWithACode",
+]
+
+[[ability]]
+id = "countries.country.get_native_official_name"
+upstream = "Country::getNativeOfficialName($languageCode = null)"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceCountryByCode", "testdata/conformance/country.json#country-native-official-name-ch-fra"]
+
+[[ability]]
+id = "countries.country.get_native_names"
+upstream = "Country::getNativeNames()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:ch"]
+
+[[ability]]
+id = "countries.country.get_demonym"
+upstream = "Country::getDemonym()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_capital"
+upstream = "Country::getCapital()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+core = true
+
+[[ability]]
+id = "countries.country.get_iso_alpha2"
+upstream = "Country::getIsoAlpha2()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_longlist.jsonl#getters-longlist:nl"]
+core = true
+
+[[ability]]
+id = "countries.country.get_iso_alpha3"
+upstream = "Country::getIsoAlpha3()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_shortlist.jsonl#getters-shortlist:nl"]
+core = true
+
+[[ability]]
+id = "countries.country.get_iso_numeric"
+upstream = "Country::getIsoNumeric()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+# --- Country: currency, domains, languages, translations ---
+
+[[ability]]
+id = "countries.country.get_currency"
+upstream = "Country::getCurrency($currency = null)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceCountryByCode",
+    "testdata/conformance/country.json#country-currency-named-second-of-two",
+    "testdata/conformance/country.json#country-currency-literal-dotted-key",
+]
+core = true
+
+[[ability]]
+id = "countries.country.get_currencies"
+upstream = "Country::getCurrencies()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+core = true
+
+[[ability]]
+id = "countries.country.get_tld"
+upstream = "Country::getTld()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "conformance_test.go::TestConformanceCountryByCode/country-tld-on-a-map"]
+
+[[ability]]
+id = "countries.country.get_tlds"
+upstream = "Country::getTlds()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:gb"]
+
+[[ability]]
+id = "countries.country.get_alt_spellings"
+upstream = "Country::getAltSpellings()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:gb"]
+
+[[ability]]
+id = "countries.country.get_language"
+upstream = "Country::getLanguage($languageCode = null)"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceCountryByCode",
+    "testdata/conformance/country.json#country-language-final-sigma",
+    "countries_test.go::TestNamesAndLanguagesWithACode",
+]
+
+[[ability]]
+id = "countries.country.get_languages"
+upstream = "Country::getLanguages()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:ch"]
+core = true
+
+[[ability]]
+id = "countries.country.get_translations"
+upstream = "Country::getTranslations()"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceCountryTranslations",
+    "testdata/conformance/country.json#country-translations-ch",
+    "countries_test.go::TestTranslations",
+]
+
+[[ability]]
+id = "countries.country.get_translation"
+upstream = "Country::getTranslation($languageCode = null)"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceCountryTranslations", "testdata/conformance/country.json#country-translations-ch"]
+
+[[ability]]
+id = "countries.country.get_geodata"
+upstream = "Country::getGeodata()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_continent"
+upstream = "Country::getContinent()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+core = true
+
+# --- Country: geography ---
+
+[[ability]]
+id = "countries.country.uses_postal_code"
+upstream = "Country::usesPostalCode()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:us", "countries_test.go::TestTristate"]
+
+[[ability]]
+id = "countries.country.get_latitude"
+upstream = "Country::getLatitude()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_longitude"
+upstream = "Country::getLongitude()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_latitude_desc"
+upstream = "Country::getLatitudeDesc()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_longitude_desc"
+upstream = "Country::getLongitudeDesc()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_max_latitude"
+upstream = "Country::getMaxLatitude()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_max_longitude"
+upstream = "Country::getMaxLongitude()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_min_latitude"
+upstream = "Country::getMinLatitude()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_min_longitude"
+upstream = "Country::getMinLongitude()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_area"
+upstream = "Country::getArea()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_area_fraction"
+upstream = "Country::getArea() on a record with a fractional area (mc, um, va)"
+status = "diverged"
+reason = "PHP declares the area as ?int and throws a TypeError for the three countries whose area is a fraction. Area returns the fraction, as a float64."
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:va"]
+
+[[ability]]
+id = "countries.country.get_region"
+upstream = "Country::getRegion()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+core = true
+
+[[ability]]
+id = "countries.country.get_subregion"
+upstream = "Country::getSubregion()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_world_region"
+upstream = "Country::getWorldRegion()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_region_code"
+upstream = "Country::getRegionCode()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_subregion_code"
+upstream = "Country::getSubregionCode()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.is_landlocked"
+upstream = "Country::isLandlocked()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:ch", "countries_test.go::TestTristate"]
+
+[[ability]]
+id = "countries.country.get_borders"
+upstream = "Country::getBorders()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:be"]
+
+[[ability]]
+id = "countries.country.is_independent"
+upstream = "Country::isIndependent()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:pr"]
+
+# --- Country: dialling ---
+
+[[ability]]
+id = "countries.country.get_calling_code"
+upstream = "Country::getCallingCode()"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceGetters/getters-shortlist:eg",
+    "conformance_test.go::TestConformanceCountryByCode/country-calling-code-shortlist-shape",
+]
+core = true
+
+[[ability]]
+id = "countries.country.get_calling_codes"
+upstream = "Country::getCallingCodes()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:do"]
+
+[[ability]]
+id = "countries.country.get_national_prefix"
+upstream = "Country::getNationalPrefix()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_national_number_length"
+upstream = "Country::getNationalNumberLength()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:us"]
+
+[[ability]]
+id = "countries.country.get_national_number_lengths"
+upstream = "Country::getNationalNumberLengths()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:us"]
+
+[[ability]]
+id = "countries.country.get_national_destination_code_length"
+upstream = "Country::getNationalDestinationCodeLength()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:us"]
+
+[[ability]]
+id = "countries.country.get_national_destination_code_lengths"
+upstream = "Country::getnationaldestinationcodelengths()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:us"]
+
+[[ability]]
+id = "countries.country.get_international_prefix"
+upstream = "Country::getInternationalPrefix()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_zero_valued_codes"
+upstream = "Country::getEdgar(), getItu(), getFifa(), getMarc() and getInternationalPrefix() on a record that holds 0 instead of a code"
+status = "diverged"
+reason = "PHP declares these getters as ?string and throws a TypeError where the data holds the integer 0. The port returns an empty string for those countries."
+tests = [
+    "conformance_test.go::TestConformanceGetters",
+    "testdata/conformance/getters_country.jsonl#getters-country:us",
+    "countries_test.go::TestGettersWherePHPThrows",
+]
+
+[[ability]]
+id = "countries.country.get_missing_dialling_lengths"
+upstream = "Country::getNationalNumberLength() and getNationalDestinationCodeLength() on a record whose lengths are null (xk)"
+status = "diverged"
+reason = "PHP passes null to current() and throws a TypeError. The port returns 0 for the length and no lengths for the list."
+tests = [
+    "conformance_test.go::TestConformanceGetters",
+    "testdata/conformance/getters_country.jsonl#getters-country:xk",
+    "countries_test.go::TestGettersWherePHPThrows",
+]
+
+# --- Country: extra ---
+
+[[ability]]
+id = "countries.country.get_extra"
+upstream = "Country::getExtra()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_geonameid"
+upstream = "Country::getGeonameid()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_edgar"
+upstream = "Country::getEdgar()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_itu"
+upstream = "Country::getItu()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_marc"
+upstream = "Country::getMarc()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_wmo"
+upstream = "Country::getWmo()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_ds"
+upstream = "Country::getDs()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_fifa"
+upstream = "Country::getFifa()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_fips"
+upstream = "Country::getFips()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_gaul"
+upstream = "Country::getGaul()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_ioc"
+upstream = "Country::getIoc()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_cowc"
+upstream = "Country::getCowc()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_cown"
+upstream = "Country::getCown()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_fao"
+upstream = "Country::getFao()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_imf"
+upstream = "Country::getImf()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_ar5"
+upstream = "Country::getAr5()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.get_address_format"
+upstream = "Country::getAddressFormat()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:eg"]
+
+[[ability]]
+id = "countries.country.is_eu_member"
+upstream = "Country::isEuMember()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:at", "countries_test.go::TestTristate"]
+
+[[ability]]
+id = "countries.country.get_data_protection"
+upstream = "Country::getDataProtection()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:nl"]
+
+[[ability]]
+id = "countries.country.get_data_protection_false"
+upstream = "Country::getDataProtection() on the Maldives' own record"
+status = "diverged"
+reason = "That record holds false where the long list holds null, and PHP returns it from a getter declared ?string. The port returns an empty string there, as for any other value that is not a string."
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:mv"]
+
+[[ability]]
+id = "countries.country.get_vat_rates"
+upstream = "Country::getVatRates()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:nl", "countries_test.go::TestVATRates"]
+
+[[ability]]
+id = "countries.country.get_emoji"
+upstream = "Country::getEmoji()"
+status = "covered"
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_shortlist.jsonl#getters-shortlist:eg"]
+core = true
+
+# --- Country: the assets and the runtime lists ---
+
+[[ability]]
+id = "countries.country.get_geo_json"
+upstream = "Country::getGeoJson()"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceCountryRuntimeLists",
+    "testdata/conformance/country.json#country-runtime-valid",
+    "geojson/geojson_test.go::TestConformanceResources",
+]
+
+[[ability]]
+id = "countries.country.get_flag"
+upstream = "Country::getFlag()"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceGetters",
+    "testdata/conformance/country.json#country-runtime-valid",
+    "flags/flags_test.go::TestConformanceResources",
+]
+core = true
+
+[[ability]]
+id = "countries.country.get_divisions"
+upstream = "Country::getDivisions()"
+status = "covered"
+tests = ["divisions/divisions_test.go::TestConformanceDivisions", "testdata/conformance/country.json#country-divisions-eg"]
+
+[[ability]]
+id = "countries.country.get_division"
+upstream = "Country::getDivision($division)"
+status = "covered"
+tests = ["divisions/divisions_test.go::TestConformanceDivisions", "testdata/conformance/country.json#country-divisions-eg"]
+
+[[ability]]
+id = "countries.country.get_timezones"
+upstream = "Country::getTimezones()"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceGetters",
+    "testdata/conformance/getters_country.jsonl#getters-country:us",
+    "countries_test.go::TestTimezonesAndLocales",
+]
+
+[[ability]]
+id = "countries.country.get_locales"
+upstream = "Country::getLocales()"
+status = "covered"
+tests = [
+    "conformance_test.go::TestConformanceGetters",
+    "testdata/conformance/getters_country.jsonl#getters-country:us",
+    "testdata/conformance/country.json#country-runtime-m49-world",
+]
+
+[[ability]]
+id = "countries.country.runtime_lists_environment"
+upstream = "Country::getTimezones() and Country::getLocales() depend on the server"
+status = "diverged"
+reason = "PHP reads both lists from the server's tzdata and ICU, so they differ between servers. The port returns the lists of the pinned conformance runtime, which testdata/conformance/manifest.json names: the same on every server."
+tests = ["conformance_test.go::TestConformanceGetters", "conformance_test.go::TestConformanceCountryRuntimeLists"]
+
+[[ability]]
+id = "countries.country.get_timezones_invalid_code"
+upstream = "Country::getTimezones() with an alpha-2 code of another length than two"
+status = "diverged"
+reason = "PHP throws a ValueError. The port gives an empty slice, as it does for an unknown code."
+tests = ["conformance_test.go::TestConformanceCountryRuntimeLists", "testdata/conformance/country.json#country-runtime-one-letter"]
+
+# --- Laravel ---
+
+[[ability]]
+id = "countries.laravel.validation_country"
+upstream = "the `country` validation rule of CountryServiceProvider::boot()"
+status = "covered"
+tests = [
+    "countryrule/countryrule_test.go::TestConformanceValidation",
+    "testdata/conformance/validation.json#validation-country-kelvin-sign",
+    "countryrule/laravel_test.go::TestRoute",
+]
+core = true
+
+[[ability]]
+id = "countries.laravel.validation_currency"
+upstream = "the `currency` validation rule of CountryServiceProvider::boot()"
+status = "covered"
+tests = [
+    "countryrule/countryrule_test.go::TestConformanceValidation",
+    "testdata/conformance/validation.json#validation-currency-lower",
+    "countryrule/laravel_test.go::TestRoute",
+]
+core = true
+
+[[ability]]
+id = "countries.laravel.validation_messages"
+upstream = "the validation.invalid_country and validation.invalid_currency translation lines"
+status = "diverged"
+reason = "PHP passes these keys to the validator but ships no translations for them, so an application that doesn't define them shows the key itself as the error. The port ships an English message for each rule, and Message replaces it."
+tests = ["countryrule/countryrule_test.go::TestMessageOverride", "testdata/conformance/validation.json#validation-country-unknown"]
+
+[[ability]]
+id = "countries.laravel.service_provider_boot"
+upstream = "CountryServiceProvider::boot()"
+status = "diverged"
+reason = "PHP's provider registers the two rules by name, for `country` in a rules array. Laravel for Go has no registry of named rules: a rule is a value, countryrule.Country() or countryrule.Currency(), placed on the field. There is nothing to register and no provider."
+tests = ["countryrule/countryrule_test.go::TestRulesInAForm", "countryrule/laravel_test.go::TestRoute"]
+
+[[ability]]
+id = "countries.country.getters_on_reshaped_attributes"
+upstream = "The list and map getters, such as getTlds() and getBorders(), on an attribute that set() gave another shape"
+status = "diverged"
+reason = "PHP's `?array` getters return whatever array the attribute holds. The port's are typed: a list getter such as TLDs gives no domains for a map, and a map getter gives none for a non-empty list. The shipped data always has the declared shape, so this shows only after With."
+tests = ["conformance_test.go::TestConformanceCountryByCode", "testdata/conformance/country.json#country-tld-on-a-map"]
