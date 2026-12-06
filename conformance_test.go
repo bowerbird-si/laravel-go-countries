@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -210,14 +211,26 @@ var getterCalls = map[string]func(c countries.Country) any{
 	"getLocales":                        func(c countries.Country) any { return c.Locales() },
 }
 
-// The PHP getters that declare a string, a number or a list: they decide what the port answers where
-// PHP threw a TypeError. The three-state flags need no rule: the port's Tristate marshals to the
-// true, false or null that PHP's getters return.
+// The PHP getters that declare a string or a number: PHP's null for one of them is the port's zero
+// value of that type.
 var (
 	stringGetters = map[string]bool{}
 	numberGetters = map[string]bool{}
-	listGetters   = map[string]bool{}
 )
+
+// phpErrorKeys are the getters that throw a TypeError on the shipped data, with the attribute each
+// reads: the data holds the integer 0 where PHP declares a string, or null where PHP calls current().
+// The port answers the zero value of the getter's type, which the diverged rows
+// countries.country.get_zero_valued_codes and countries.country.get_missing_dialling_lengths record.
+var phpErrorKeys = map[string]string{
+	"getEdgar":                         "extra.edgar",
+	"getItu":                           "extra.itu",
+	"getFifa":                          "extra.fifa",
+	"getMarc":                          "extra.marc",
+	"getInternationalPrefix":           "dialling.international_prefix",
+	"getNationalNumberLength":          "dialling.national_number_lengths",
+	"getNationalDestinationCodeLength": "dialling.national_destination_code_lengths",
+}
 
 func init() {
 	for _, name := range []string{
@@ -232,9 +245,6 @@ func init() {
 	}
 	for _, name := range []string{"getArea", "getNationalNumberLength", "getNationalDestinationCodeLength", "getGeonameid", "getGaul", "getCown", "getFao", "getImf"} {
 		numberGetters[name] = true
-	}
-	for _, name := range []string{"getTlds", "getAltSpellings", "getBorders", "getCallingCodes", "getNationalNumberLengths", "getnationaldestinationcodelengths", "getTimezones", "getLocales"} {
-		listGetters[name] = true
 	}
 }
 
@@ -269,37 +279,14 @@ func getterAnswer(t *testing.T, name string, c countries.Country) any {
 	return nil
 }
 
-// getterExpect is what the port must answer for the outcome PHP recorded: PHP's value, unless PHP
-// threw, or the record is one where the port deliberately differs (the diverged rows of
-// parity.toml).
+// getterExpect is what the port must answer for the outcome PHP recorded: PHP's value as it is, or
+// the answer of a diverged row of parity.toml where PHP threw. A PHP error that no row records
+// fails the test.
 func getterExpect(t *testing.T, name string, res *attr.Object, c countries.Country) any {
 	t.Helper()
 	value := fixtures.Get(res, "value")
 	if fixtures.Get(res, "ok") != true {
-		switch name {
-		case "getArea":
-			// PHP declares an int; the port returns the fractional area.
-			area, _ := attr.Float(valueOf(c, "geo.area"))
-			return area
-		case "getCurrency":
-			// The short list keeps the primary currency code as a scalar, where PHP throws.
-			if code, ok := valueOf(c, "currency").(string); ok {
-				return currencyTree(t, code, nil)
-			}
-			return nil
-		case "getCurrencies":
-			return currenciesTree(t, valueOf(c, "currency"))
-		case "getCallingCode":
-			// The short list keeps the first calling code as a scalar, where PHP throws.
-			return text(valueOf(c, "calling_code"))
-		}
-		switch {
-		case stringGetters[name]:
-			return ""
-		case numberGetters[name]:
-			return int64(0)
-		}
-		return nil
+		return phpThrewExpect(t, name, c)
 	}
 	switch {
 	case name == "getFlag", name == "getGeoJson":
@@ -308,66 +295,79 @@ func getterExpect(t *testing.T, name string, res *attr.Object, c countries.Count
 		digest.Set("sha256", fixtures.Get(res, "sha256"))
 		digest.Set("bytes", fixtures.Get(res, "bytes"))
 		return digest
-	case name == "getCurrencies":
-		// PHP's map with its numeric codes as it finds them; or null for the short list's scalar.
-		return currenciesTree(t, value)
-	case name == "getCurrency" && value != nil:
-		return currencyTree(t, text(fixtures.Get(fixtures.Object(t, value), "iso_4217_code")), fixtures.Object(t, value))
-	case stringGetters[name] && (value == nil || value == true || value == false):
-		return "" // PHP's null, or the false the Maldives' record holds
+	case stringGetters[name] && (value == nil || value == false):
+		return "" // PHP's null, or the false of the Maldives' own record (get_data_protection_false)
 	case numberGetters[name] && value == nil:
 		return int64(0) // PHP's null for a country without such a length
 	}
 	return value
 }
 
-func valueOf(c countries.Country, key string) any {
-	v, _ := c.Get(key)
-	return v
+// phpThrewExpect is the port's answer where PHP threw a TypeError. Each one is tied to the diverged
+// row that records it and to the value in the record that made PHP throw, so an error of another
+// kind is not accepted.
+func phpThrewExpect(t *testing.T, name string, c countries.Country) any {
+	t.Helper()
+	switch name {
+	case "getArea":
+		// countries.country.get_area_fraction: PHP declares an int and the record holds a fraction.
+		area, isFraction := valueOf(c, "geo.area").(float64)
+		if !isFraction {
+			t.Fatalf("PHP's getArea() threw, but geo.area holds %s, not a fraction", fixtures.Show(valueOf(c, "geo.area")))
+		}
+		return area
+	case "getCurrency", "getCurrencies", "getCallingCode":
+		// countries.loader.countries_shortlist_hydrated: the short list keeps the calling code and the
+		// currency as scalars, which PHP passes to current(). The port answers with the code alone.
+		key := "currency"
+		if name == "getCallingCode" {
+			key = "calling_code"
+		}
+		scalar, isString := valueOf(c, key).(string)
+		if _, isFalse := valueOf(c, key).(bool); !isString && !isFalse {
+			t.Fatalf("PHP's %s() threw, but %s holds %s, not a scalar", name, key, fixtures.Show(valueOf(c, key)))
+		}
+		switch name {
+		case "getCurrency":
+			if isString {
+				return codeOnly(scalar)
+			}
+		case "getCurrencies":
+			if isString {
+				out := attr.New()
+				out.Set(scalar, codeOnly(scalar))
+				return out
+			}
+		case "getCallingCode":
+			return scalar
+		}
+		return nil
+	}
+	key, recorded := phpErrorKeys[name]
+	if !recorded {
+		t.Fatalf("PHP threw from %s() on %s, and no diverged row of parity.toml records it", name, c.Alpha2())
+	}
+	raw := valueOf(c, key)
+	if _, isString := raw.(string); isString || (raw == nil && !numberGetters[name]) {
+		t.Fatalf("PHP threw from %s(), but %s holds %s", name, key, fixtures.Show(raw))
+	}
+	if numberGetters[name] {
+		return int64(0) // countries.country.get_missing_dialling_lengths: XK's null lengths
+	}
+	return "" // countries.country.get_zero_valued_codes: the integer 0 in place of a code
 }
 
-// currencyTree is a currency record as the port returns it: the numeric code is an integer.
-func currencyTree(t *testing.T, code string, details *attr.Object) any {
-	t.Helper()
+// codeOnly is a currency record that names the code alone: what the port returns for the short
+// list's scalar, where PHP throws.
+func codeOnly(code string) *attr.Object {
 	out := attr.New()
 	out.Set("iso_4217_code", code)
-	if details != nil {
-		out.Set("iso_4217_name", fixtures.Get(details, "iso_4217_name"))
-		out.Set("iso_4217_minor_unit", fixtures.Get(details, "iso_4217_minor_unit"))
-		numeric := fixtures.Get(details, "iso_4217_numeric")
-		if s, ok := numeric.(string); ok {
-			n, _ := strconv.Atoi(s)
-			numeric = int64(n)
-		}
-		out.Set("iso_4217_numeric", numeric)
-	}
 	return out
 }
 
-// currenciesTree is a country's currencies as the port returns them: PHP's map with every numeric
-// code an integer, one code alone for the short list's scalar, an empty list for an empty list, and
-// null when there is none.
-func currenciesTree(t *testing.T, value any) any {
-	t.Helper()
-	switch v := value.(type) {
-	case *attr.Object:
-		out := attr.New()
-		attr.Each(v, func(code string, details any) bool {
-			out.Set(code, currencyTree(t, code, fixtures.Object(t, details)))
-			return true
-		})
-		return out
-	case string:
-		if v == "" {
-			return nil
-		}
-		out := attr.New()
-		out.Set(v, currencyTree(t, v, nil))
-		return out
-	case []any:
-		return []any{}
-	}
-	return nil
+func valueOf(c countries.Country, key string) any {
+	v, _ := c.Get(key)
+	return v
 }
 
 func TestConformanceGetters(t *testing.T) {
@@ -491,12 +491,16 @@ func TestConformanceLoader(t *testing.T) {
 				fixtures.Equal(t, fixtures.JSON(t, country), fixtures.Get(c, "value"), "Lookup("+code+")")
 			case "helper-countries", "helper-countries-longlist":
 				// PHP's countries() keys its list by the code and holds each record unhydrated.
-				file, code, list := "shortlist.jsonl", "eg", countries.Shortlist()
+				code, list := "eg", countries.Shortlist()
 				if id == "helper-countries-longlist" {
-					file, code, list = "longlist.jsonl", "sg", countries.All()
+					code, list = "sg", countries.All()
 				}
 				value := fixtures.Object(t, fixtures.Get(c, "value"))
-				fixtures.Equal(t, listTree(fixtureCodes(t, file)), fixtures.Get(value, "keys"), "the codes of "+id)
+				keys := make([]any, 0, len(list))
+				for _, country := range list {
+					keys = append(keys, strings.ToLower(country.Alpha2()))
+				}
+				fixtures.Equal(t, keys, fixtures.Get(value, "keys"), "the codes of "+id)
 				for _, country := range list {
 					if strings.EqualFold(country.Alpha2(), code) {
 						fixtures.Equal(t, fixtures.JSON(t, country), fixtures.Get(value, code), code+" in "+id)
@@ -543,44 +547,59 @@ func longlistCurrencies(t *testing.T, php *attr.Object) {
 			t.Errorf("LookupCurrency(%s): %v", code, err)
 			return true
 		}
-		fixtures.Equal(t, fixtures.JSON(t, currency), currencyTree(t, code, fixtures.Object(t, details)), "currency "+code)
+		fixtures.Equal(t, fixtures.JSON(t, currency), details, "currency "+code)
 		return true
 	})
 }
 
+// whereCase is one case of where.json. The arguments stay the JSON text the fixture holds, so the
+// value reaches Where as PHP's json_decode received it: re-encoding a parsed tree could turn a
+// whole float into an integer.
+type whereCase struct {
+	ID    string `json:"id"`
+	Value struct {
+		Args  []json.RawMessage `json:"args"`
+		Codes []string          `json:"codes"`
+	} `json:"value"`
+}
+
 // where.json: CountryLoader::where() over the long list, for every operator, the wildcards and the
-// type edges. The value goes in as the fixture's own JSON, which keeps the order of an object's keys.
+// type edges.
 func TestConformanceWhere(t *testing.T) {
-	for _, c := range cases(t, "where.json") {
-		id := text(fixtures.Get(c, "id"))
-		value := fixtures.Object(t, fixtures.Get(c, "value"))
-		t.Run(id, func(t *testing.T) {
-			raw, err := attr.Marshal(fixtures.Get(value, "args"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var args []json.RawMessage
-			if err := json.Unmarshal(raw, &args); err != nil || len(args) < 2 {
-				t.Fatalf("where %s: args %s", id, raw)
+	var doc struct {
+		Cases []whereCase `json:"cases"`
+	}
+	if err := json.Unmarshal(fixtures.Read(t, fixturesDir, "where.json"), &doc); err != nil || len(doc.Cases) == 0 {
+		t.Fatalf("where.json: %v, %d cases", err, len(doc.Cases))
+	}
+	for _, c := range doc.Cases {
+		t.Run(c.ID, func(t *testing.T) {
+			args := c.Value.Args
+			if len(args) < 2 || len(args) > 3 {
+				t.Fatalf("where %s: %d arguments", c.ID, len(args))
 			}
 			operator, compare := "=", args[len(args)-1]
 			if len(args) == 3 {
-				operator = text(fixtures.Tree(t, args[1]))
+				if err := json.Unmarshal(args[1], &operator); err != nil {
+					t.Fatal(err)
+				}
 			}
 			path := fixtures.Tree(t, args[0])
 			var got []countries.Country
+			var err error
 			switch p := path.(type) {
 			case nil:
-				got, err = countries.WherePath(nil, operator, json.RawMessage(compare))
+				got, err = countries.WherePath(nil, operator, compare)
 			case string:
-				got, err = countries.Where(p, operator, json.RawMessage(compare))
+				got, err = countries.Where(p, operator, compare)
 			case []any:
-				got, err = countries.WherePath(whereSegments(t, p), operator, json.RawMessage(compare))
+				got, err = countries.WherePath(whereSegments(t, p), operator, compare)
 			default:
-				t.Fatalf("where %s: the path is %s", id, fixtures.Show(path))
+				t.Fatalf("where %s: the path is %s", c.ID, fixtures.Show(path))
 			}
-			if id == "where-unknown-operator-falls-back-to-equality" {
-				// PHP compares with = for an operator it does not know; the port reports it.
+			if c.ID == "where-unknown-operator-falls-back-to-equality" {
+				// PHP compares with = for an operator it does not know; the port reports it
+				// (countries.loader.where).
 				if !errors.Is(err, countries.ErrInvalidOperator) {
 					t.Errorf("an unknown operator gave %v, want ErrInvalidOperator", err)
 				}
@@ -589,13 +608,9 @@ func TestConformanceWhere(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var want []string
-			for _, code := range fixtures.Get(value, "codes").([]any) {
-				want = append(want, text(code))
-			}
-			if gotCodes := lowerCodes(got); !slices.Equal(gotCodes, want) {
+			if gotCodes := lowerCodes(got); !slices.Equal(gotCodes, c.Value.Codes) {
 				t.Errorf("Where %s %s %s: Go matches %d countries %v, PHP %d %v", fixtures.Show(path), operator,
-					fixtures.Show(fixtures.Tree(t, compare)), len(gotCodes), gotCodes, len(want), want)
+					compare, len(gotCodes), gotCodes, len(c.Value.Codes), c.Value.Codes)
 			}
 		})
 	}
@@ -648,11 +663,10 @@ func TestConformanceCountryAttributes(t *testing.T) {
 				if value != true {
 					t.Fatal("PHP's get(null) or getAttributes() is not Egypt's record; the fixture changed")
 				}
-				data, err := json.Marshal(eg)
-				if err != nil {
-					t.Fatal(err)
+				// PHP returns the attributes array itself: compare the map the port returns.
+				if got, want := eg.Attributes(), fixtures.Go(egyptAttributes(t)); !reflect.DeepEqual(got, want) {
+					t.Errorf("Attributes() = %s, PHP %s", fixtures.Show(got), fixtures.Show(want))
 				}
-				fixtures.Equal(t, fixtures.Tree(t, data), egyptAttributes(t), "Egypt's attributes")
 			case strings.HasPrefix(id, "country-get:"):
 				key := strings.TrimPrefix(id, "country-get:")
 				result := fixtures.Object(t, value)
@@ -801,24 +815,25 @@ func TestConformanceCountryByCode(t *testing.T) {
 			value := fixtures.Get(result, "value")
 			switch {
 			case fixtures.Get(result, "ok") != true && id == "country-currency-shortlist-shape":
-				// PHP throws for the short list's scalar; the port gives the currency by its code.
+				// PHP throws for the short list's scalar (countries.loader.countries_shortlist_hydrated);
+				// the port gives the currency by its code.
 				fixtures.Equal(t, got, fixtures.Tree(t, []byte(`{"iso_4217_code":"EGP"}`)), id)
 			case fixtures.Get(result, "ok") != true && id == "country-calling-code-shortlist-shape":
-				// PHP throws for the short list's scalar; the port gives the code, and none for Antarctica.
+				// PHP throws for the short list's scalar (countries.loader.countries_shortlist_hydrated);
+				// the port gives the code, and none for Antarctica.
 				fixtures.Equal(t, got, fixtures.Tree(t, []byte(`["20",""]`)), id)
 			case fixtures.Get(result, "ok") != true:
-				t.Fatalf("PHP threw %v; no Go expectation is recorded for %s", fixtures.Get(result, "error"), id)
+				t.Fatalf("PHP threw %v; no diverged row of parity.toml records %s", fixtures.Get(result, "error"), id)
 			default:
-				fixtures.Equal(t, got, byCodeExpect(t, id, value), id)
+				fixtures.Equal(t, got, byCodeExpect(id, value), id)
 			}
 		})
 	}
 }
 
-// byCodeExpect is PHP's answer in the port's shapes: no string for a null, an integer for a
-// currency's numeric code, and no currency for a null in a list of currencies.
-func byCodeExpect(t *testing.T, id string, value any) any {
-	t.Helper()
+// byCodeExpect is PHP's answer where the port's shape differs from a value: no string for a null, and
+// the answer of the diverged row countries.country.getters_on_reshaped_attributes.
+func byCodeExpect(id string, value any) any {
 	switch id {
 	case "country-native-name-shortlist-shape", "country-language-aq-has-none":
 		list, _ := value.([]any)
@@ -826,43 +841,14 @@ func byCodeExpect(t *testing.T, id string, value any) any {
 			list[i] = text(item)
 		}
 		return list
-	case "country-currency-aq-has-none":
-		return value
 	case "country-language-shortlist-shape":
 		return text(value)
-	case "country-currency-named-second-of-two":
-		// The port gives a currency as its ISO 4217 fields, with zero values for the ones the record
-		// leaves out.
-		list, _ := value.([]any)
-		for i, item := range list {
-			list[i] = partialCurrency(text(fixtures.Get(fixtures.Object(t, item), "iso_4217_code")))
-		}
-		return list
-	case "country-currency-literal-dotted-key":
-		// As above, and without the key that is not an ISO 4217 field.
-		return partialCurrency("USD")
 	case "country-tld-on-a-map":
 		// TLDs is a list of strings, so it gives none for a map the application set, where PHP
 		// returns the map itself.
 		return []any{".test", nil}
 	}
-	if details, ok := value.(*attr.Object); ok {
-		return currencyTree(t, text(fixtures.Get(details, "iso_4217_code")), details)
-	}
-	if list, ok := value.([]any); ok {
-		return list
-	}
-	return text(value)
-}
-
-// partialCurrency is a currency whose record names the code alone, as the port returns it.
-func partialCurrency(code string) *attr.Object {
-	out := attr.New()
-	out.Set("iso_4217_code", code)
-	out.Set("iso_4217_name", "")
-	out.Set("iso_4217_numeric", int64(0))
-	out.Set("iso_4217_minor_unit", int64(0))
-	return out
+	return value
 }
 
 // modified is a fresh country with attributes changed the way an application would, as PHP's set()
@@ -963,8 +949,10 @@ func TestConformanceCountryRuntimeLists(t *testing.T) {
 			set, err := divisions.Lookup(code)
 			switch want := fixtures.Get(c, "divisions"); {
 			case want == nil:
-				if err == nil && set.Len() != 0 {
-					t.Errorf("divisions for %q: %d, PHP none", code, set.Len())
+				// PHP returns null for a code that names no file. Every such code here is unknown to
+				// the port, which reports it instead of returning nothing.
+				if !errors.Is(err, countries.ErrInvalidCountry) {
+					t.Errorf("divisions for %q: %d, %v; want ErrInvalidCountry, where PHP returns null", code, set.Len(), err)
 				}
 			case err != nil || int64(set.Len()) != want:
 				t.Errorf("divisions for %q: %d, %v; PHP %v", code, set.Len(), err, want)
@@ -973,15 +961,15 @@ func TestConformanceCountryRuntimeLists(t *testing.T) {
 	}
 }
 
-// checkAsset compares an asset's digest with the one the fixture carries; no digest means PHP
-// found no file, and the port no country.
+// checkAsset compares an asset's digest with the one the fixture carries. No digest means PHP found
+// no file and returned null; the port then reports ErrInvalidCountry, and no other error passes.
 func checkAsset(t *testing.T, name string, digest any, load func() ([]byte, error)) {
 	t.Helper()
 	data, err := load()
 	want := text(digest)
 	if want == "" {
-		if err == nil {
-			t.Errorf("%s: the port found an asset where PHP found no file", name)
+		if !errors.Is(err, countries.ErrInvalidCountry) {
+			t.Errorf("%s: %v; want ErrInvalidCountry, where PHP returns null", name, err)
 		}
 		return
 	}
