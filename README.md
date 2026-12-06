@@ -1,7 +1,7 @@
 # laravel-go-countries
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-countries/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-countries/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%206%2C665%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-countries/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-countries/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%206%2C665%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT AND ODbL-1.0](https://img.shields.io/badge/licence-MIT%20AND%20ODbL--1.0-blue?style=flat)](#status-and-licence)
 <!-- /kit:badges -->
 
 Go port of [`rinvex/countries`](https://github.com/rinvex/countries): country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules.
@@ -141,8 +141,14 @@ standard library alone.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-93 tests · 6,665 PHP fixtures (counted by `kit readme`)
+93 tests · 6,665 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
+
+<!-- kit:related -->
+## Related packages
+
+- [`laravel-rust-countries`](https://github.com/bowerbird-si/laravel-rust-countries): the Rust version of this package.
+<!-- /kit:related -->
 
 ## Contributing
 
@@ -158,16 +164,22 @@ unchanged. Those files come from:
 
 - [countries/countries](https://github.com/countries/countries): country data, regions and divisions.
 - [mledoze/countries](https://github.com/mledoze/countries): GeoJSON boundaries and SVG flags.
-- The [IANA Time Zone Database](https://www.iana.org/time-zones) and [ICU](https://icu.unicode.org)
-  data: the time zone and locale tables.
+- The [IANA Time Zone Database](https://www.iana.org/time-zones) for the time zone names, and
+  [ICU](https://icu.unicode.org) for the locales of each region.
 
 [`NOTICE`](NOTICE) has the licence notices and the further sources the upstream names.
 
 ## Status and licence
 
-Maintenance status: active. The code is MIT licensed, see [LICENSE](LICENSE). The embedded data files keep
-their sources' licences: MIT for the country data, the Open Database License 1.0 and the Database Contents
-License 1.0 for the boundaries and flags, and the terms in [`NOTICE`](NOTICE) for the time zone and
-locale tables ([`LICENSES/`](LICENSES) has the licence texts).
+<!-- kit:licence -->
+Licence: `MIT AND ODbL-1.0`. The [MIT licence](LICENSE) covers the code. See [NOTICE](NOTICE) and [LICENSES/](LICENSES/) for bundled data.
+<!-- /kit:licence -->
+
+Maintenance status: active. The embedded data files keep their sources' licences: MIT for the
+country data, regions and divisions; the Open Database License 1.0 for the GeoJSON boundaries and
+the Database Contents License 1.0 for their contents; and ICU's licence for the locale table, next
+to the IANA time zone names in the public domain. mledoze/countries notes that flags are not
+licensed under the ODbL: an emblem has its own copyright status, so check a flag's before you
+reuse it.
 
 Community package, not affiliated with Laravel.

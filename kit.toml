@@ -2,19 +2,20 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.2.6"
-commit = "1f7f588764c914e6abf4422ffcd0aca848cf0b9d"
+version = "0.3.3"
+commit = "58d5ddf4e363465e2fab70f4f7cf2a3f63d8c8e8"
 
 [package]
 name = "laravel-go-countries"
 slug = "go-countries"
 language = "go"
 kind = "port"
+license = "MIT AND ODbL-1.0"    # the code is MIT; the bundled boundaries and flags are under ODbL-1.0 (NOTICE, LICENSES/)
 description = "Go port of rinvex/countries: country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules."
 status = "pre-release"          # pre-release until the first release, then alpha | beta | stable
 laravel = true
 maintenance = "active"          # active | maintenance | unmaintained
-security_sensitive = false
+security_sensitive = true       # the package decodes JSON and Go values an application may take from outside
 trust_line = false              # the maintainers' decision; shows the trust line in the README
 used_in_bowerbird = false       # true only when Bowerbird runs it
 
