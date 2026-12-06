@@ -196,6 +196,37 @@ func TestConformanceValidation(t *testing.T) {
 	}
 }
 
+// Through the framework's validator the rules do not run for a null or a blank value. Laravel for
+// Go's blank set is wider than PHP Laravel's, which is trim's set: space, tab, newline, carriage
+// return, NUL and vertical tab. PHP also runs its rules for a null. So the form passes where PHP
+// fails for a null, a form feed and the Unicode spaces, and fails where PHP passes for a NUL. The
+// rule itself answers as PHP's rule does for every one of these values (TestConformanceValidation).
+func TestLifecycleThroughTheFramework(t *testing.T) {
+	for name, validated := range map[string]validation.Rule{"country": countryrule.Country(), "currency": countryrule.Currency()} {
+		for _, c := range []struct {
+			value      any
+			phpPasses  bool
+			portPasses bool
+		}{
+			{nil, false, true},
+			{"\x00", true, false},
+			{"\t", true, true},
+			{"\v", true, true},
+			{"\f", false, true},
+			{"\r", true, true},
+			{"\u00A0", false, true},
+			{"\u2003", false, true},
+			{"\u3000", false, true},
+			{"\u200B", false, false},
+		} {
+			errs := runRules(t, name, c.value, true, validated)
+			if passes := len(errs.Messages(name)) == 0; passes != c.portPasses {
+				t.Errorf("%s = %q: the form passes = %v, want %v (PHP Laravel passes = %v)", name, c.value, passes, c.portPasses, c.phpPasses)
+			}
+		}
+	}
+}
+
 type code string
 
 // Laravel's own text rules take a defined string type; so do these.
