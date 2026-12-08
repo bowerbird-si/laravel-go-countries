@@ -53,12 +53,17 @@ func WherePath(segments []string, operator string, value any) ([]Country, error)
 		return nil, fmt.Errorf("%w: %d segments, at most %d", ErrInvalidPath, len(segments), maxPathSegments)
 	}
 	// The limits count the dotted path, so a segment cannot carry what the count leaves open. The
-	// count stops at the first segment past the limit.
-	size := -1
-	for _, segment := range segments {
-		if size += len(segment) + 1; size > maxPathBytes {
+	// count stops at the first segment past the limit, and each segment is measured against what
+	// is left before the count grows, so that a long segment cannot wrap it.
+	size := 0
+	for i, segment := range segments {
+		if i > 0 {
+			size++ // the dot before the segment
+		}
+		if len(segment) > maxPathBytes-size {
 			return nil, fmt.Errorf("%w: more than %d bytes", ErrInvalidPath, maxPathBytes)
 		}
+		size += len(segment)
 	}
 	if !slices.Contains(operators, operator) {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidOperator, strconv.Quote(attr.Clip(operator)))

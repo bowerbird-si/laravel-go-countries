@@ -31,6 +31,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Fixed
 
+- `WherePath` added a segment's length to its byte count before checking it, which a segment near
+  2 GiB could wrap on a 32-bit architecture. Each segment is measured against what is left first.
 - `Currency()` panicked after `With` set `currency` to an empty Go map, and a list or a record of
   another shape set under `currency.` was lost. A currency now keeps whatever the data holds, and an
   empty attribute gives none, as PHP's `getCurrency()` does.
