@@ -169,15 +169,15 @@ Most code ports line by line. These differences matter while you port:
 - **No silent `=`.** An unknown `where` operator is an error, not an equality test. A path longer than
   512 bytes, dots included, or more than 32 segments is `ErrInvalidPath`; PHP has no limit.
   `WherePath` takes string segments only: PHP's key array can hold other values, such as a `null`
-  that ends the walk of the path there. A JSON number beyond the range of a double is
-  `ErrInvalidValue`; PHP reads it as `INF`.
+  that ends the walk of the path there, while a `*` before it still collapses what the wildcard
+  found. A JSON number beyond the range of a double is `ErrInvalidValue`; PHP reads it as `INF`.
   A `json.Number` that is not a JSON number, such as `+1`, `01` or `NaN`, which Go's own parsers
   read, is refused the same way by `New`, `With` and `Where`.
 - **No `TypeError`s.** Where PHP's declared return type rejects the data, the port returns a value: the
   fractional area of Monaco, the US Minor Outlying Islands and the Vatican; an empty string for codes the
   data holds as the integer 0 (EDGAR, ITU, FIFA, MARC, the international prefix); 0 and an empty list for
   Kosovo's missing number lengths; the calling code and currency of a short-list record; an empty slice
-  of time zones for a code that is not two letters.
+  of time zones for a code of another byte length than two.
 - **The Maldives' data protection.** Its own record holds `false`; `DataProtection()` returns `""`.
 - **Values, not objects.** `With` returns a copy; the original never changes. There is no `set()`:
   `With` reports `ErrMissingAttributes` for a value that empties a mandatory attribute, which PHP's

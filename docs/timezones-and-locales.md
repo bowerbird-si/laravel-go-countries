@@ -29,8 +29,9 @@ regenerated and a new release ships.
 - The code is matched exactly as the record spells it. The shipped data always uses upper case.
 - A country without time zones or locales gives an empty slice. A record without an alpha-2 code gives
   `nil`, as PHP returns `null`.
-- A code that is not two letters long gives an empty slice from `Timezones()`, where PHP throws a
-  `ValueError`. This can only happen with a record built by `New` or changed by `With`.
+- A code of another byte length than two gives an empty slice from `Timezones()`, where PHP throws a
+  `ValueError`. A two-byte code that is no country gives an empty slice in both. This can only
+  happen with a record built by `New` or changed by `With`.
 - `Locales()` also answers for a UN M49 region code such as `"419"`, as ICU does.
 
 ## Load a time zone

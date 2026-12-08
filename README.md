@@ -73,8 +73,9 @@ Codes and queries:
   `ErrInvalidOperator`, where PHP silently compares with `=`. A path longer than 512 bytes or 32
   segments, dots included, gives `ErrInvalidPath`; PHP has no limit. `WherePath` takes string
   segments only: PHP's key array can hold other values, such as a `null` that ends the walk of the
-  path there. A JSON number beyond the range of a double, such as `1e309`, is `ErrInvalidValue`;
-  PHP's `json_decode` reads it as `INF`.
+  path there, while a `*` before it still collapses what the wildcard found. A JSON number beyond
+  the range of a double, such as `1e309`, is `ErrInvalidValue`; PHP's `json_decode` reads it as
+  `INF`.
 - **An unknown code is an error for the assets too.** `flags.SVG`, `geojson.Lookup` and
   `divisions.Lookup` report `ErrInvalidCountry`; PHP's `getFlag()`, `getGeoJson()` and
   `getDivisions()` return null.
@@ -96,7 +97,8 @@ Where PHP throws a `TypeError` or `ValueError`:
 - **Kosovo's missing dialling lengths** are 0 and an empty list.
 - **The Maldives' own record holds `false` for its data-protection regime.** `DataProtection()` returns
   an empty string; PHP's untyped getter returns the boolean.
-- **A country code that is not two letters** gives no time zones; PHP throws a `ValueError`.
+- **A country code of another byte length than two** gives no time zones; PHP throws a `ValueError`.
+  A two-byte code that is no country gives none in both.
 
 Values that don't change:
 
@@ -166,7 +168,7 @@ standard library alone.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-116 tests · 9,386 PHP fixtures · 8 fuzz targets (counted by `kit readme`)
+119 tests · 9,386 PHP fixtures · 8 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

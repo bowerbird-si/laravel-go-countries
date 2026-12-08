@@ -115,6 +115,10 @@ func Example_checkout() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if len(errs) > 0 {
+		fmt.Println(errs)
+		return
+	}
 	country, _ := countries.Lookup(form.Country)
 	currency, _ := countries.LookupCurrency(form.Currency)
 	fmt.Println(len(errs), country.Alpha2(), currency.Code(), strings.EqualFold(form.Country, country.Alpha2()))

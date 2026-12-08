@@ -108,7 +108,7 @@ tests = [
 id = "countries.loader.where"
 upstream = "CountryLoader::where($key, $operator, $value), with operatorForWhere(), get(), pluck() and collapse()"
 status = "diverged"
-reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments, dots included, gives ErrInvalidPath, where PHP has no limit. A path given as segments takes strings only: PHP's key array can hold other values, a null that ends the walk of the path there, and an integer or a boolean that becomes an array key as PHP casts it. A JSON number beyond the range of a double, which PHP's json_decode reads as INF, is ErrInvalidValue. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
+reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments, dots included, gives ErrInvalidPath, where PHP has no limit. A path given as segments takes strings only: PHP's key array can hold other values, a null that ends the walk of the path there while a wildcard before it still collapses what it found, and an integer or a boolean that becomes an array key as PHP casts it. A JSON number beyond the range of a double, which PHP's json_decode reads as INF, is ErrInvalidValue. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
 tests = [
     "conformance_test.go::TestConformanceWhere",
     "testdata/conformance/where.json#where-unknown-operator-falls-back-to-equality",
@@ -802,9 +802,9 @@ tests = ["conformance_test.go::TestConformanceGetters", "conformance_test.go::Te
 
 [[ability]]
 id = "countries.country.get_timezones_invalid_code"
-upstream = "Country::getTimezones() with an alpha-2 code of another length than two"
+upstream = "Country::getTimezones() with a nonempty alpha-2 code of another byte length than two"
 status = "diverged"
-reason = "PHP throws a ValueError. The port gives an empty slice, as it does for an unknown code."
+reason = "PHP throws a ValueError. The port gives an empty slice, as it does for any code it does not know, which is also what PHP returns for two bytes that are no country."
 tests = ["conformance_test.go::TestConformanceCountryRuntimeLists", "testdata/conformance/country.json#country-runtime-one-letter"]
 
 # --- Laravel ---
