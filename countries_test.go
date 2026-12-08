@@ -442,6 +442,34 @@ func TestIntGettersKeepTheDataWhole(t *testing.T) {
 	}
 }
 
+// Area is a float64, the port's own choice where PHP's ?int getter throws for any float. An integer
+// beyond 2^53 loses precision there, where PHP returns every integer exactly, and Get returns the
+// data's exact value. PHP: getArea() of 9007199254740993 returns 9007199254740993, and of 23.0 and
+// 2.02 throws a TypeError.
+func TestAreaIsAFloat64(t *testing.T) {
+	eg := egypt(t)
+	set, err := eg.With("geo.area", int64(9007199254740993))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := set.Geo().Area(); got != 9007199254740992 {
+		t.Errorf("Area() of 9007199254740993 = %v; want 9007199254740992, the nearest float64, the documented loss", got)
+	}
+	if v, _ := set.Get("geo.area"); v != int64(9007199254740993) {
+		t.Errorf(`Get("geo.area") = %#v; want the exact integer, which PHP's getArea() returns too`, v)
+	}
+	if got := eg.Geo().Area(); got != 1002450 {
+		t.Errorf("Egypt's area = %v, want 1002450", got)
+	}
+	monaco, err := countries.Lookup("mc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := monaco.Geo().Area(); got != 2.02 {
+		t.Errorf("Monaco's area = %v, want 2.02, the fraction PHP's getter throws for", got)
+	}
+}
+
 func TestNew(t *testing.T) {
 	attrs := map[string]any{
 		"name":               map[string]any{"common": "Testland", "official": "Republic of Testland", "native": map[string]any{"eng": map[string]any{"common": "Testland", "official": "Republic of Testland"}}},

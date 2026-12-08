@@ -137,7 +137,8 @@ A key that is missing or set to `null` gives `(nil, false)`; a `null` found insi
 `With(key, value)` returns a copy with one attribute set, as PHP's `set($key, $value)`, which changes the
 object in place. The key is taken literally: `"geo"` replaces all of the geography, while `"geo.area"`
 adds an attribute named `geo.area` that `Get("geo.area")` and the getters, such as `Geo().Area()`, find
-before the area inside `geo`.
+before the area inside `geo`. `Area()` is a `float64`, which returns Monaco's fraction where PHP's
+getter throws and loses precision beyond 2^53; `Get("geo.area")` returns the data's exact value.
 
 ```go
 moved, err := eg.With("capital", "Alexandria")

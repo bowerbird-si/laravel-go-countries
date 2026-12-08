@@ -88,7 +88,7 @@ A translation is a `Translation` with `Common()` and `Official()`, where PHP ret
 | `getLatitudeDesc()`, `getLongitudeDesc()` | `c.Geo().LatitudeDesc()`, `c.Geo().LongitudeDesc()` |
 | `getMaxLatitude()`, `getMaxLongitude()` | `c.Geo().MaxLatitude()`, `c.Geo().MaxLongitude()` |
 | `getMinLatitude()`, `getMinLongitude()` | `c.Geo().MinLatitude()`, `c.Geo().MinLongitude()` |
-| `getArea()` | `c.Geo().Area()`, a `float64` |
+| `getArea()` | `c.Geo().Area()`, a `float64`; `Get("geo.area")` for the exact integer |
 | `getRegion()`, `getSubregion()` | `c.Geo().Region()`, `c.Geo().Subregion()` |
 | `getRegionCode()`, `getSubregionCode()` | `c.Geo().RegionCode()`, `c.Geo().SubregionCode()` |
 | `getWorldRegion()` | `c.Geo().WorldRegion()` |

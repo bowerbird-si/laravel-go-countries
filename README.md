@@ -90,8 +90,10 @@ Where PHP throws a `TypeError` or `ValueError`:
 - **A record that can't be built is `ErrMissingAttributes`.** `New` reports it for a mistyped
   mandatory attribute and for a code that is not a string, where PHP throws, or passes the value
   through and throws from a later getter.
-- **Fractional areas.** `Area()` is a `float64` and returns the area of Monaco, the US Minor Outlying
-  Islands and the Vatican, which PHP's `?int` getter throws on.
+- **Areas are a `float64`.** `Area()` returns the area of Monaco, the US Minor Outlying Islands and
+  the Vatican, which PHP's `?int` getter throws on, and returns any area as a `float64`: an integer
+  beyond 2^53 loses precision there, where PHP returns every integer exactly. `Get("geo.area")`
+  returns the data's exact value.
 - **Codes the data holds as the integer 0** (EDGAR, ITU, FIFA, MARC and the international prefix of a
   few countries) are an empty string, as is any number where a string getter throws in PHP.
 - **Kosovo's missing dialling lengths** are 0 and an empty list.
@@ -168,7 +170,7 @@ standard library alone.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-119 tests · 9,386 PHP fixtures · 8 fuzz targets (counted by `kit readme`)
+120 tests · 9,386 PHP fixtures · 8 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

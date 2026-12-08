@@ -48,9 +48,10 @@ func (g Geo) MinLatitude() string { return g.text("min_latitude") }
 // MinLongitude returns the westernmost longitude as a decimal string. PHP: getMinLongitude().
 func (g Geo) MinLongitude() string { return g.text("min_longitude") }
 
-// Area returns the land area in square kilometers, such as 1002450. PHP declares getArea() as an
-// integer and throws a TypeError for the three countries with a fractional area; Area returns it
-// for every country.
+// Area returns the land area in square kilometers, such as 1002450, as a float64. PHP declares
+// getArea() as an integer and throws a TypeError for any float, the fractional area of three
+// countries included; Area returns it. An integer beyond 2^53 loses precision in a float64, where
+// PHP returns every integer exactly: Get("geo.area") returns the data's exact value.
 func (g Geo) Area() float64 {
 	area, _ := attr.Float(g.c.raw("geo.area"))
 	return area

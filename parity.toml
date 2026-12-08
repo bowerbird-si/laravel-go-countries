@@ -467,10 +467,10 @@ tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/ge
 
 [[ability]]
 id = "countries.country.get_area_fraction"
-upstream = "Country::getArea() on a record with a fractional area (mc, um, va)"
+upstream = "Country::getArea() on a record with a fractional area (mc, um, va), or with an integer beyond 2^53"
 status = "diverged"
-reason = "PHP declares the area as ?int and throws a TypeError for the three countries whose area is a fraction. Area returns the fraction, as a float64."
-tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:va"]
+reason = "PHP declares the area as ?int: it throws a TypeError for any float, the fractions of three countries included, and returns an integer of any size exactly. Area returns a float64: the fraction, and an integer beyond 2^53 with its precision lost, where Get(\"geo.area\") returns the data's exact value."
+tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:va", "countries_test.go::TestAreaIsAFloat64"]
 
 [[ability]]
 id = "countries.country.get_region"
