@@ -21,15 +21,17 @@ import (
 // the application set is written as it is, and then holds a pointer, so compare such currencies by
 // Code.
 type Currency struct {
-	present     bool // a record or a code was read; the zero value has none
-	code        string
-	name        string
-	numeric     int
-	minor       int
-	detailed    bool       // the four ISO 4217 fields were read
-	order       [4]uint8   // where each of them stands in the record: code, numeric, name, minor unit
-	numericText string     // the numeric code as the data spells it, when that is a zero-padded string
-	record      *rawRecord // an array that is not the four ISO 4217 fields with their usual types
+	present      bool // a record or a code was read; the zero value has none
+	code         string
+	name         string
+	numeric      int        // for Numeric()
+	numericValue int64      // the numeric code as the data holds it, for the JSON, whole on every architecture
+	minor        int        // for MinorUnit()
+	minorValue   int64      // the minor unit as the data holds it, for the JSON
+	detailed     bool       // the four ISO 4217 fields were read
+	order        [4]uint8   // where each of them stands in the record: code, numeric, name, minor unit
+	numericText  string     // the numeric code as the data spells it, when that is a zero-padded string
+	record       *rawRecord // an array that is not the four ISO 4217 fields with their usual types
 }
 
 // Code returns the three-letter ISO 4217 code, such as "EUR": the array key of PHP's currency
@@ -69,7 +71,7 @@ func (c Currency) MarshalJSON() ([]byte, error) {
 	case c.record != nil:
 		return attr.Marshal(c.record.value)
 	}
-	values := [4]any{c.code, int64(c.numeric), c.name, int64(c.minor)}
+	values := [4]any{c.code, c.numericValue, c.name, c.minorValue}
 	if c.numericText != "" {
 		values[1] = c.numericText
 	}
@@ -116,13 +118,14 @@ func currencyFrom(code string, details any) Currency {
 	c.name = asString(entryValue(obj, "iso_4217_name"))
 	switch n := entryValue(obj, "iso_4217_numeric").(type) {
 	case int64:
-		c.numeric = int(n)
+		c.numericValue, c.numeric = n, int(n)
 	case string:
-		c.numeric, _ = strconv.Atoi(n)
+		v, _ := strconv.ParseInt(n, 10, 64)
+		c.numericValue, c.numeric = v, int(v)
 		c.numericText = n
 	}
 	if n, ok := entryValue(obj, "iso_4217_minor_unit").(int64); ok {
-		c.minor = int(n)
+		c.minorValue, c.minor = n, int(n)
 	}
 	if order, usual := usualRecord(obj); usual {
 		c.detailed, c.order = true, order

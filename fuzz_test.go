@@ -54,8 +54,14 @@ func FuzzUnmarshalJSON(f *testing.F) {
 			return
 		}
 		exercise(t, c)
+		// A country near the parser's limit is not read back: its JSON can be a few bytes longer
+		// than the text it came from.
+		out := mustJSON(t, c)
+		if len(out) > attr.MaxInput-1024 {
+			return
+		}
 		var back countries.Country
-		if err := json.Unmarshal(mustJSON(t, c), &back); err != nil {
+		if err := json.Unmarshal(out, &back); err != nil {
 			t.Fatalf("a country's own JSON does not decode again: %v", err)
 		}
 	})

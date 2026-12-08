@@ -8,6 +8,7 @@
 package phpcmp
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -29,42 +30,81 @@ const unordered = 2
 
 // Match reports whether `retrieved operator value` holds, for the operators CountryLoader::where
 // accepts: = == != <> < > <= >= === !==. As PHP compiles them, a > b is b < a, so two arrays that
-// are incomparable are neither less nor greater whatever the operand order.
+// are incomparable are neither less nor greater whatever the operand order. A value that is
+// compared with many records goes through Prepare.
 func Match(retrieved, value any, operator string) (bool, error) {
+	return Prepare(value).Match(retrieved, operator)
+}
+
+// Operand is a value prepared for comparison with many records, as Where compares its value with
+// every country: its text is read as a number once.
+type Operand struct {
+	value any
+	text  numeral
+	isNum bool
+	num   any // the number the text spells, boxed once
+}
+
+// Prepare reads value for comparison with many records.
+func Prepare(value any) Operand {
+	o := Operand{value: value}
+	if s, ok := value.(string); ok {
+		o.text, o.isNum = readNumeral(s)
+		if o.isNum {
+			o.num = o.text.number()
+		}
+	}
+	return o
+}
+
+// Value returns the operand as it was given.
+func (o Operand) Value() any { return o.value }
+
+// Match is Match with the value prepared once.
+func (o Operand) Match(retrieved any, operator string) (bool, error) {
 	switch operator {
 	case "=", "==":
-		return Compare(retrieved, value) == 0, nil
+		return o.Compare(retrieved) == 0, nil
 	case "!=", "<>":
-		return Compare(retrieved, value) != 0, nil
+		return o.Compare(retrieved) != 0, nil
 	case "===":
-		return Identical(retrieved, value), nil
+		return Identical(retrieved, o.value), nil
 	case "!==":
-		return !Identical(retrieved, value), nil
+		return !Identical(retrieved, o.value), nil
 	case "<":
-		return Compare(retrieved, value) < 0, nil
+		return o.Compare(retrieved) < 0, nil
 	case "<=":
-		c := Compare(retrieved, value)
+		c := o.Compare(retrieved)
 		return c < 0 || c == 0, nil
 	case ">":
-		return Compare(value, retrieved) < 0, nil
+		return o.CompareSwapped(retrieved) < 0, nil
 	case ">=":
-		c := Compare(value, retrieved)
+		c := o.CompareSwapped(retrieved)
 		return c < 0 || c == 0, nil
 	}
 	return false, fmt.Errorf("%w: %q", ErrInvalidOperator, operator)
 }
 
+// Compare returns -1, 0 or 1 as PHP's < and <= see a against the operand, and unordered for a NaN.
+func (o Operand) Compare(a any) int { return compareWith(a, o.value, nil, &o) }
+
+// CompareSwapped returns the order of the operand against a: PHP's value <=> a.
+func (o Operand) CompareSwapped(a any) int { return compareWith(o.value, a, &o, nil) }
+
 // Compare returns -1, 0 or 1 as PHP's < and <= see a and b, and unordered for a NaN. Two arrays
 // of the same size with different keys give 1: PHP calls them incomparable, and because it swaps
 // the operands of >, they are neither less nor greater.
-func Compare(a, b any) int {
+func Compare(a, b any) int { return compareWith(a, b, nil, nil) }
+
+// compareWith is Compare where pa and pb, when not nil, hold a and b prepared.
+func compareWith(a, b any, pa, pb *Operand) int {
 	aArray, bArray := attr.IsArray(a), attr.IsArray(b)
 	if aArray && bArray {
 		return compareArrays(a, b)
 	}
 	if aArray || bArray {
 		if !aArray {
-			return -Compare(b, a)
+			return -compareWith(b, a, pb, pa)
 		}
 		switch b.(type) {
 		case nil, bool: // PHP compares an array with null or a bool as two bools.
@@ -87,18 +127,18 @@ func Compare(a, b any) int {
 		return compareBools(a, b) // PHP: null against a number, and a bool against anything, compare as two bools.
 	}
 	if isBoolish(kb) {
-		return -Compare(b, a)
+		return -compareWith(b, a, pb, pa)
 	}
 	if ka == kindNumber && kb == kindNumber {
 		return compareNumbers(a, b)
 	}
 	if ka == kindNumber {
-		return compareNumberString(a, b.(string))
+		return compareNumberText(a, b.(string), pb)
 	}
 	if kb == kindNumber {
-		return -compareNumberString(b, a.(string))
+		return -compareNumberText(b, a.(string), pa)
 	}
-	return compareStrings(a.(string), b.(string))
+	return compareText(a.(string), pa, b.(string), pb)
 }
 
 // Equal reports PHP's a == b.
@@ -235,16 +275,47 @@ func compareNumbers(a, b any) int {
 	return 0
 }
 
-func compareNumberString(n any, s string) int {
-	if num, ok := NumericString(s); ok {
+func compareNumberText(n any, s string, prepared *Operand) int {
+	if prepared != nil {
+		if prepared.isNum {
+			return compareNumbers(n, prepared.num)
+		}
+	} else if num, ok := NumericString(s); ok {
 		return compareNumbers(n, num)
 	}
-	return strings.Compare(NumberString(n), s)
+	// The number's text is built on the stack and compared from there.
+	var buf [64]byte
+	return compareBytesText(appendNumberString(buf[:0], n), s)
 }
 
-func compareStrings(a, b string) int {
+// compareBytesText is strings.Compare for a text held as bytes.
+func compareBytesText(b []byte, s string) int {
+	for i := range min(len(b), len(s)) {
+		if b[i] != s[i] {
+			if b[i] < s[i] {
+				return -1
+			}
+			return 1
+		}
+	}
+	switch {
+	case len(b) < len(s):
+		return -1
+	case len(b) > len(s):
+		return 1
+	}
+	return 0
+}
+
+func compareText(a string, pa *Operand, b string, pb *Operand) int {
 	x, aNum := readNumeral(a)
+	if pa != nil {
+		x, aNum = pa.text, pa.isNum
+	}
 	y, bNum := readNumeral(b)
+	if pb != nil {
+		y, bNum = pb.text, pb.isNum
+	}
 	if !aNum || !bNum {
 		return strings.Compare(a, b)
 	}
@@ -380,6 +451,14 @@ func integerValue(negative bool, digits string) int64 {
 	return int64(value)
 }
 
+// number is the value the string spells: an integer as an int64, anything else as a float64.
+func (n numeral) number() any {
+	if n.kind == integer {
+		return n.digits
+	}
+	return n.value
+}
+
 // compareNumeral orders two numeric strings as PHP does.
 func compareNumeral(a string, x numeral, b string, y numeral) int {
 	if x.kind == integer && y.kind == integer {
@@ -458,33 +537,39 @@ func finite(f float64) bool { return !math.IsInf(f, 0) && !math.IsNaN(f) }
 
 // NumberString is PHP's (string) conversion of a number: an integer in decimal, a float with the
 // default precision of 14 significant digits.
-func NumberString(n any) string {
+func NumberString(n any) string { return string(appendNumberString(nil, n)) }
+
+// appendNumberString writes NumberString to dst.
+func appendNumberString(dst []byte, n any) []byte {
 	switch x := n.(type) {
 	case int64:
-		return strconv.FormatInt(x, 10)
+		return strconv.AppendInt(dst, x, 10)
 	case float64:
 		switch {
 		case math.IsNaN(x):
-			return "NAN"
+			return append(dst, "NAN"...)
 		case math.IsInf(x, 1):
-			return "INF"
+			return append(dst, "INF"...)
 		case math.IsInf(x, -1):
-			return "-INF"
+			return append(dst, "-INF"...)
 		}
-		s := strconv.FormatFloat(x, 'G', 14, 64)
+		var buf [40]byte
+		s := strconv.AppendFloat(buf[:0], x, 'G', 14, 64)
+		e := bytes.IndexByte(s, 'E')
+		if e < 0 {
+			return append(dst, s...)
+		}
 		// PHP writes an exponent as 1.0E+25 and 1.0E-5: Go drops the ".0" and pads a one-digit
 		// exponent to two.
-		if i := strings.IndexByte(s, 'E'); i > 0 {
-			mantissa, exponent := s[:i], s[i+1:]
-			if !strings.Contains(mantissa, ".") {
-				mantissa += ".0"
-			}
-			if digits := strings.Trim(exponent, "+-"); len(digits) == 2 && digits[0] == '0' {
-				exponent = exponent[:1] + digits[1:]
-			}
-			s = mantissa + "E" + exponent
+		mantissa, sign, digits := s[:e], s[e+1], s[e+2:]
+		dst = append(dst, mantissa...)
+		if !bytes.Contains(mantissa, []byte{'.'}) {
+			dst = append(dst, '.', '0')
 		}
-		return s
+		if len(digits) == 2 && digits[0] == '0' {
+			digits = digits[1:]
+		}
+		return append(append(dst, 'E', sign), digits...)
 	}
-	return ""
+	return dst
 }

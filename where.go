@@ -67,9 +67,11 @@ func WherePath(segments []string, operator string, value any) ([]Country, error)
 	if err != nil {
 		return nil, invalidValue(err)
 	}
+	// The value is read once for every record it is compared with.
+	operand := phpcmp.Prepare(compare)
 	var out []Country
 	for _, r := range all() {
-		if matches, _ := phpcmp.Match(loaderGet(r.attrs, segments), compare, operator); matches {
+		if matches, _ := operand.Match(loaderGet(r.attrs, segments), operator); matches {
 			out = append(out, Country{rec: r})
 		}
 	}

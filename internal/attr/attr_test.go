@@ -302,10 +302,14 @@ func TestLargeObjectsStayQuick(t *testing.T) {
 	if v, _ := obj.Get("k00000000"); first != "k00000000" || v != "again" || last != "new" || obj.Len() != keys+1 {
 		t.Errorf("after Set: first %q = %v, last %q, len %d", first, v, last, obj.Len())
 	}
-	// A clone has no index, and answers the same.
+	// A clone keeps its index and answers the same; what is set on it stays indexed.
 	clone := obj.Clone()
-	if clone.idx != nil {
-		t.Error("a clone keeps the index")
+	if clone.idx == nil {
+		t.Error("a clone loses the index")
+	}
+	clone.Set("k00000001", "changed")
+	if _, ok := clone.idx["k00000001"]; !ok {
+		t.Error("a key set on a clone is not in its index")
 	}
 	if v, ok := clone.Get("k00000000"); !ok || v != "again" {
 		t.Errorf("the clone's first key = %#v, %v", v, ok)
@@ -343,8 +347,8 @@ func TestFromGoHasOneBudget(t *testing.T) {
 	}
 	// A slice of empty structs has no backing store, so its length alone can be past any allocation.
 	// The budget measures the room left before it counts, and refuses it.
-	if _, err := FromGo(make([]struct{}, 1<<48)); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("a slice of 2^48 empty structs: %v, want ErrTooLarge", err)
+	if _, err := FromGo(make([]struct{}, int(^uint(0)>>1))); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a slice of as many empty structs as an int holds: %v, want ErrTooLarge", err)
 	}
 	spent := &budget{nodes: MaxNodes}
 	if spent.spend(int(^uint(0)>>1)) != ErrTooLarge || spent.spend(1) != ErrTooLarge || spent.spend(0) != nil {
@@ -391,6 +395,26 @@ func TestIntKey(t *testing.T) {
 		"9223372036854775807": true, "-9223372036854775808": true, "9223372036854775808": false, "": false, "a": false} {
 		if got := IntKey(key); got != want {
 			t.Errorf("IntKey(%q) = %v, want %v", key, got, want)
+		}
+	}
+}
+
+// A json.Number is a JSON number literal, read as the decoder reads one: an integer literal is an
+// int64, the rest a float64, and a literal that is not a number is refused.
+func TestFromGoReadsJSONNumbers(t *testing.T) {
+	got, err := FromGo([]any{json.Number("7"), json.Number("-0"), json.Number("7.5"), json.Number("1e2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := Marshal(got); string(b) != `[7,0,7.5,100]` {
+		t.Errorf("json.Number values = %s", b)
+	}
+	if list := got.([]any); list[0] != int64(7) || list[3] != 100.0 {
+		t.Errorf("json.Number values = %#v: an integer literal is an int64", list)
+	}
+	for _, literal := range []string{"7x", "", "0x10", "1e309"} {
+		if _, err := FromGo(json.Number(literal)); err == nil {
+			t.Errorf("json.Number(%q) was accepted", literal)
 		}
 	}
 }

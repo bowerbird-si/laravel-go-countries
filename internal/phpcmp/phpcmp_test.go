@@ -98,6 +98,27 @@ func TestNumericString(t *testing.T) {
 	}
 }
 
+// A value prepared once answers as Match does, for every operator, on numeric and other texts,
+// numbers, null, bools and arrays.
+func TestPreparedAnswersAsMatch(t *testing.T) {
+	values := []any{"1000", "1e3", "abc", "", "9223372036854775808", " 1 ", int64(1), 1.5, nil, false, []any{int64(1)}}
+	operators := []string{"=", "==", "!=", "<>", "<", ">", "<=", ">=", "===", "!=="}
+	for _, a := range values {
+		for _, b := range values {
+			for _, operator := range operators {
+				want, _ := Match(a, b, operator)
+				got, err := Prepare(b).Match(a, operator)
+				if err != nil || got != want {
+					t.Errorf("Prepare(%#v).Match(%#v, %s) = %v, %v; Match says %v", b, a, operator, got, err, want)
+				}
+			}
+		}
+	}
+	if _, err := Prepare("x").Match(nil, "LIKE"); !errors.Is(err, ErrInvalidOperator) {
+		t.Errorf("an unknown operator gave %v, want ErrInvalidOperator", err)
+	}
+}
+
 func TestNumberString(t *testing.T) {
 	for _, c := range []struct {
 		n    any

@@ -12,13 +12,14 @@ import (
 // getTranslations() and getNativeNames() return. Values are comparable.
 //
 // A translation marshals to the record the data holds. A record of a common and an official name is
-// written as {"common":…,"official":…}; a native name the application set in another shape is
-// written as it holds it, and then carries a pointer, so compare such translations by Common and
-// Official.
+// written with its two names in the order the record has them; a native name the application set
+// in another shape is written as it holds it, and then carries a pointer, so compare such
+// translations by Common and Official.
 type Translation struct {
-	common   string
-	official string
-	record   *rawRecord
+	common        string
+	official      string
+	officialFirst bool // the record spells the official name first
+	record        *rawRecord
 }
 
 // rawRecord is a value the data holds in a shape of its own, kept for the JSON.
@@ -45,8 +46,13 @@ func (t Translation) MarshalJSON() ([]byte, error) {
 		return []byte("null"), nil
 	}
 	obj := attr.New()
-	obj.Set("common", t.common)
-	obj.Set("official", t.official)
+	if t.officialFirst {
+		obj.Set("official", t.official)
+		obj.Set("common", t.common)
+	} else {
+		obj.Set("common", t.common)
+		obj.Set("official", t.official)
+	}
 	return attr.Marshal(obj)
 }
 
@@ -71,7 +77,8 @@ func translationFrom(value any) Translation {
 		common, commonIsString := entryValue(obj, "common").(string)
 		official, officialIsString := entryValue(obj, "official").(string)
 		if obj.Len() == 2 && commonIsString && officialIsString && (common != "" || official != "") {
-			return Translation{common: common, official: official}
+			first, _ := obj.At(0)
+			return Translation{common: common, official: official, officialFirst: first == "official"}
 		}
 		t.common, t.official = asString(entryValue(obj, "common")), asString(entryValue(obj, "official"))
 	}

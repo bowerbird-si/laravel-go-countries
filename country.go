@@ -296,16 +296,17 @@ func (c Country) Currencies() Map[Currency] {
 	return m
 }
 
-// Geo returns the geographic data, grouped under one name in the port where PHP has one getter per
-// field; each method names its PHP getter.
+// Geo groups the geographic getters under one value. Go-only: PHP has one getter per field, and
+// each method here names its PHP getter.
 func (c Country) Geo() Geo { return Geo{c: c} }
 
-// Dialling returns the telephone dialling data. The name keeps the upstream's British spelling,
-// which the data key dialling uses as well. Each method names its PHP getter.
+// Dialling groups the telephone dialling getters. Go-only: PHP has one getter per field, and each
+// method here names its PHP getter. The name keeps the upstream's British spelling, which the data
+// key dialling uses as well.
 func (c Country) Dialling() Dialling { return Dialling{c: c} }
 
-// Extra returns the codes and classifications that are neither geography nor dialling. Each method
-// names its PHP getter.
+// Extra groups the getters of the codes and classifications that are neither geography nor
+// dialling. Go-only: PHP has one getter per field, and each method here names its PHP getter.
 func (c Country) Extra() Extra { return Extra{c: c} }
 
 // Get returns the attribute at the dotted path key as a fresh copy in plain Go values, and whether
@@ -322,7 +323,9 @@ func (c Country) Get(key string) (any, bool) {
 	return attr.ToGo(v), true
 }
 
-// found is PHP's Country::get($key) with its default reported as ok == false.
+// found is PHP's Country::get($key) with its default reported as ok == false. The path is walked a
+// segment at a time and never split, so a path that is not there costs no more than its reading,
+// however long it is.
 func (c Country) found(key string) (any, bool) {
 	if c.rec == nil {
 		return nil, false
@@ -331,14 +334,21 @@ func (c Country) found(key string) (any, bool) {
 		return v, v != nil
 	}
 	var target any = c.rec.attrs
-	for _, segment := range strings.Split(key, ".") {
+	for rest := key; ; {
+		segment, next := rest, ""
+		if i := strings.IndexByte(rest, '.'); i >= 0 {
+			segment, next = rest[:i], rest[i+1:]
+		}
 		v, ok := attr.Has(target, segment)
 		if !ok {
 			return nil, false
 		}
 		target = v
+		if segment == rest {
+			return target, true
+		}
+		rest = next
 	}
-	return target, true
 }
 
 // raw is PHP's Country::get($key) with the default null.

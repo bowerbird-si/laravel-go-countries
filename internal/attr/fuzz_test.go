@@ -22,8 +22,13 @@ func FuzzParse(f *testing.F) {
 	} {
 		f.Add([]byte(seed))
 	}
+	// roundTrip parses data and writes it again. It gives no text for one near the parser's limit:
+	// writing can make a value longer, by a few bytes, than the text it came from.
 	roundTrip := func(t *testing.T, data []byte) []byte {
 		t.Helper()
+		if len(data) > MaxInput-1024 {
+			return nil
+		}
 		v, err := ParseValue(data)
 		if err != nil {
 			t.Fatalf("%s does not parse back: %v", data, err)
@@ -44,7 +49,11 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("Marshal of a parsed value: %v", err)
 		}
 		second := roundTrip(t, first)
-		if third := roundTrip(t, second); !bytes.Equal(second, third) {
+		if second == nil {
+			return
+		}
+		third := roundTrip(t, second)
+		if third == nil || !bytes.Equal(second, third) {
 			t.Fatalf("JSON is not stable: %s then %s then %s", first, second, third)
 		}
 	})

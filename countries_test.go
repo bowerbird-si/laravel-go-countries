@@ -339,6 +339,21 @@ func TestGet(t *testing.T) {
 	if eg.Geo().Borders()[0] != "ISR" {
 		t.Error("a change through Get reached the record")
 	}
+	// A path that is not there is walked a segment at a time and never split: a missing path of one
+	// megabyte allocates nothing.
+	long := strings.Repeat("a.", 1<<19)
+	if v, ok := eg.Get(long); ok || v != nil {
+		t.Errorf("Get of a missing path of one megabyte = %#v, %v", v, ok)
+	}
+	if bytes := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			_, _ = eg.Get(long)
+		}
+	}).AllocedBytesPerOp(); bytes != 0 {
+		t.Errorf("Get of a missing path of one megabyte allocates %d bytes per call: it splits the path", bytes)
+	}
+
 	var zero countries.Country
 	if v, ok := zero.Get("name"); ok || v != nil || zero.Attributes() != nil {
 		t.Errorf("the zero value has attributes: %#v, %v", v, ok)
@@ -808,6 +823,14 @@ func TestGettersReadTheShapesTheDataNeverUses(t *testing.T) {
 	if c := currency.CurrencyIn("chf"); c.Code() != "EGP" {
 		t.Errorf("CurrencyIn(chf) with a literal currency. key: %q, want the first currency, as PHP falls back", c.Code())
 	}
+	// PHP's untyped getters return such a value as it is; the port's typed ones give their zero value.
+	shaped, _ := eg.With("geo.postal_code", "yes")
+	shaped, _ = shaped.With("geo.landlocked", 1)
+	shaped, _ = shaped.With("extra.eu_member", 17)
+	shaped, _ = shaped.With("extra.ar5", 17)
+	if shaped.Geo().UsesPostalCode() != countries.Unknown || shaped.Geo().Landlocked() != countries.Unknown || shaped.Extra().EUMember() != countries.Unknown || shaped.Extra().AR5() != "" {
+		t.Errorf("values of another type: UsesPostalCode %v, Landlocked %v, EUMember %v, AR5 %q; PHP answers yes, 1, 17 and 17", shaped.Geo().UsesPostalCode(), shaped.Geo().Landlocked(), shaped.Extra().EUMember(), shaped.Extra().AR5())
+	}
 }
 
 // PHP's getCurrency() returns the first element of whatever array the attribute holds, and null for
@@ -876,6 +899,11 @@ func TestCurrencyOfWhatAnApplicationSet(t *testing.T) {
 	if first != second || first != listed {
 		t.Errorf("the reads of EUR differ: %q, %q and the list's %q", first.Code(), second.Code(), listed.Code())
 	}
+	// The two numbers are written as the data holds them, whole on every architecture.
+	big, _ := eg.With("currency.XXX", json.RawMessage(`{"iso_4217_code": "XXX", "iso_4217_name": "Big", "iso_4217_numeric": 4294967297, "iso_4217_minor_unit": 4294967299}`))
+	if b, _ := json.Marshal(big.CurrencyIn("xxx")); string(b) != `{"iso_4217_code":"XXX","iso_4217_name":"Big","iso_4217_numeric":4294967297,"iso_4217_minor_unit":4294967299}` {
+		t.Errorf("a record with numbers past 32 bits: JSON %s", b)
+	}
 }
 
 // PHP indexes the translations with the code as given, and ksort() compares the keys as PHP
@@ -937,6 +965,23 @@ func TestTranslationsOfWhatAnApplicationSet(t *testing.T) {
 	}
 	if b, _ := json.Marshal(empty.TranslationIn("zzz")); string(b) != `{"common":"Antarctica","official":"Antarctica"}` {
 		t.Errorf(`TranslationIn("zzz") = %s, want the first language, PHP's fallback`, b)
+	}
+	// A record of two names keeps the order the application wrote them in, as PHP returns it.
+	officialFirst, _ := aq.With("name.native", json.RawMessage(`{"deu": {"official": "B", "common": "A"}}`))
+	want := `{"official":"B","common":"A"}`
+	inLanguages, _ := officialFirst.Translations().Get("deu")
+	inNatives, _ := officialFirst.NativeNames().Get("deu")
+	for name, got := range map[string][]byte{
+		"TranslationIn": mustJSON(t, officialFirst.TranslationIn("deu")),
+		"Translations":  mustJSON(t, inLanguages),
+		"NativeNames":   mustJSON(t, inNatives),
+	} {
+		if string(got) != want {
+			t.Errorf("%s = %s, want %s", name, got, want)
+		}
+	}
+	if all := string(mustJSON(t, officialFirst.Translations())); !strings.Contains(all, want) {
+		t.Errorf("Translations() lacks %s: %s", want, all)
 	}
 }
 
@@ -1071,12 +1116,43 @@ func TestWhereReadsJSONAsPHPDecodesIt(t *testing.T) {
 	if !errors.Is(err, countries.ErrInvalidOperator) || len(err.Error()) > 70 {
 		t.Errorf("an operator of 100 bytes: %v, want a clipped ErrInvalidOperator", err)
 	}
-	// A path past the limit is refused before it is split: one megabyte costs a handful of values.
+	// A path past the limit is refused before it is split: one megabyte costs about a hundred bytes.
+	// The measure is bytes: a slice for a million segments is one allocation, which a count misses.
 	long := strings.Repeat("a.", 1<<19)
-	if allocs := testing.AllocsPerRun(10, func() {
-		_, _ = countries.Where(long, "=", 1)
-	}); allocs > 8 {
-		t.Errorf("Where with a path of one megabyte allocates %v values per call, want a handful", allocs)
+	if bytes := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			_, _ = countries.Where(long, "=", 1)
+		}
+	}).AllocedBytesPerOp(); bytes > 1024 {
+		t.Errorf("Where with a path of one megabyte allocates %d bytes per call: it splits the path before it refuses it", bytes)
+	}
+}
+
+// A json.Number is a JSON number literal, read as the decoder reads one: an integer literal is an
+// integer, so strict equality holds with the record's integer, and a literal that is not a number
+// is refused. Where reads its value once for all 250 records, however long the value is.
+func TestWhereReadsJSONNumbersAndItsValueOnce(t *testing.T) {
+	for _, literal := range []string{"1002450", "1002450.0", "1.00245e6"} {
+		operator := "=="
+		if literal != "1002450" {
+			operator = "="
+		}
+		if got, err := countries.Where("geo.area", operator, json.Number(literal)); err != nil || len(got) != 1 || got[0].Alpha2() != "EG" {
+			t.Errorf("Where %s json.Number(%q): %d countries, %v; want Egypt", operator, literal, len(got), err)
+		}
+	}
+	if _, err := countries.Where("geo.area", "=", json.Number("1002450x")); !errors.Is(err, countries.ErrInvalidValue) {
+		t.Errorf("a json.Number that is not a number: %v, want ErrInvalidValue", err)
+	}
+	text := strings.Repeat("9", 4096) + "x"
+	if bytes := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			_, _ = countries.Where("geo.area", ">", text)
+		}
+	}).AllocedBytesPerOp(); bytes > 1024 {
+		t.Errorf("Where with a text of four kilobytes allocates %d bytes per call: it reads the value again for every record", bytes)
 	}
 }
 

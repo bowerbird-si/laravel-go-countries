@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -135,9 +136,10 @@ func (o *Object) All() iter.Seq2[string, any] {
 	}
 }
 
-// Clone returns a shallow copy: new key and value slices around the same values, without the index.
+// Clone returns a shallow copy: new key and value slices and a new index around the same values,
+// so a copy that is as wide as the original is looked up as fast.
 func (o *Object) Clone() *Object {
-	return &Object{keys: slices.Clone(o.keys), vals: slices.Clone(o.vals)}
+	return &Object{keys: slices.Clone(o.keys), vals: slices.Clone(o.vals), idx: maps.Clone(o.idx)}
 }
 
 // list returns the values as a list: for an object whose keys are 0 to n-1 in order, which is what
@@ -625,7 +627,10 @@ func FromGo(v any) (any, error) {
 	return fromGo(reflect.ValueOf(v), 0, &budget{})
 }
 
-var rawMessageType = reflect.TypeOf(json.RawMessage(nil))
+var (
+	rawMessageType = reflect.TypeOf(json.RawMessage(nil))
+	numberType     = reflect.TypeOf(json.Number(""))
+)
 
 func fromGo(rv reflect.Value, depth int, b *budget) (any, error) {
 	if err := b.spend(1); err != nil {
@@ -639,6 +644,9 @@ func fromGo(rv reflect.Value, depth int, b *budget) (any, error) {
 	}
 	if rv.Type() == rawMessageType {
 		return parseData(rv.Bytes(), depth, b)
+	}
+	if rv.Type() == numberType {
+		return number(rv.String()) // a json.Number is a JSON number literal, read as the decoder reads one
 	}
 	switch rv.Kind() {
 	case reflect.Interface, reflect.Pointer:
