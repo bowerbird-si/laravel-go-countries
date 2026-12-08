@@ -6,16 +6,19 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
-### Fixed
-
-- Include the bundled ICU locale data's Unicode licence in the declared licence.
-- Reject unknown currency codes before loading the currency records.
-- Return zero from `Currency.Numeric()` when a caller-supplied numeric string is out of range.
-  JSON still preserves the original string.
+## [0.1.1] - 2026-12-08
 
 ### Changed
 
 - Build one result list per country for queries with multiple wildcards, without intermediate lists.
+
+### Fixed
+
+- Include the bundled ICU locale data's Unicode licence (`Unicode-DFS-2016`) in the declared licence (`MIT AND ODbL-1.0 AND Unicode-DFS-2016`) (#13).
+- Reject unknown currency codes before loading the currency records.
+- Return zero from `Currency.Numeric()` when a caller-supplied numeric string is out of range.
+  JSON still preserves the original string.
+- Add `BenchmarkWhereNumericText` (`go test -run '^$' -bench '^BenchmarkWhereNumericText$' -benchmem`): querying `capital` with a 4 KiB numeric string allocates 4.2 KB per call on a warm cache.
 
 ## [0.1.0] - 2026-12-08
 
@@ -29,9 +32,7 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   dialling (`Dialling`), other codes and classifications (`Extra`), time zones and locales. `Get` reads
   any attribute by its dotted path, and `With` returns a copy with one attribute set.
 - `Where` and `WherePath`: PHP's `CountryLoader::where()`, with dotted paths, `*` wildcards and PHP's
-  operators and conversions. An unknown operator is an error. Querying `capital` with a
-  4 KiB numeric string allocates 4.2 KB per call on a warm cache
-  (`go test -run '^$' -bench '^BenchmarkWhereNumericText$' -benchmem`).
+  operators and conversions. An unknown operator is an error.
 - `Currencies`, `CurrencyCodes` and `LookupCurrency` for the ISO 4217 currencies, and `Valid` for a
   country code.
 - `Map`, an ordered read-only map for PHP's associative arrays, and `Tristate` for the booleans the data
