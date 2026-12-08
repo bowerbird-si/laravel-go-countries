@@ -3,6 +3,7 @@ package countries_test
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -104,7 +105,8 @@ func FuzzRecord(f *testing.F) {
 	})
 }
 
-// exercise reads every getter of a country that was built, and marshals it.
+// exercise reads the getters that build maps and records of a country that was built, and
+// marshals it.
 func exercise(t *testing.T, c countries.Country) {
 	t.Helper()
 	c.Name()
@@ -196,6 +198,64 @@ func checkWhere(t *testing.T, found []countries.Country, segments []string, oper
 	if next != len(found) {
 		t.Fatalf("Where(%q %s …) returned %d countries, %d of which satisfy the comparison", strings.Join(segments, "."), operator, len(found), next)
 	}
+}
+
+// FuzzNumber feeds arbitrary text as a json.Number, the Go value an application's own decoder may
+// hand over, to With, New and Where. Only JSON's number grammar is accepted, and a record built
+// with one marshals.
+func FuzzNumber(f *testing.F) {
+	for _, seed := range []string{"1", "-0", "1002450", "1.5", "1e5", "1E+5", "+1", "01", "1_000", "0x1p0", "NaN", "Inf", "1e309", "", "1.", ".5", "1e"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, literal string) {
+		if len(literal) > 1<<16 {
+			return // the seed space is the grammar, not the length
+		}
+		number := json.Number(literal)
+		eg, _ := countries.Lookup("eg")
+		set, err := eg.With("geo.area", number)
+		if err != nil {
+			if !errors.Is(err, countries.ErrInvalidValue) {
+				t.Fatalf("With(json.Number(%q)) gave an error of another kind: %v", literal, err)
+			}
+		} else if _, err := json.Marshal(set); err != nil {
+			t.Fatalf("a country set with json.Number(%q) does not marshal: %v", literal, err)
+		}
+		attrs := eg.Attributes()
+		attrs["geo.area"] = number
+		if _, err := countries.New(attrs); err != nil && !errors.Is(err, countries.ErrInvalidValue) {
+			t.Fatalf("New with json.Number(%q) gave an error of another kind: %v", literal, err)
+		}
+		found, err := countries.Where("geo.area", "===", number)
+		if err != nil {
+			if !errors.Is(err, countries.ErrInvalidValue) {
+				t.Fatalf("Where with json.Number(%q) gave an error of another kind: %v", literal, err)
+			}
+			return
+		}
+		// Every country found holds that number, read as the decoder reads the literal.
+		var expected any
+		if !strings.ContainsAny(literal, ".eE") {
+			if i, err := strconv.ParseInt(literal, 10, 64); err == nil {
+				expected = i
+			}
+		}
+		if expected == nil {
+			f, err := strconv.ParseFloat(literal, 64)
+			if err != nil {
+				t.Fatalf("Where accepted json.Number(%q), which is not a number", literal)
+			}
+			expected = f
+		}
+		for _, c := range found {
+			if v, _ := c.Get("geo.area"); v != expected {
+				t.Fatalf("Where === json.Number(%q) matched %s, whose area is %#v", literal, c.Alpha2(), v)
+			}
+		}
+		if expected == any(int64(1002450)) && (len(found) != 1 || found[0].Alpha2() != "EG") {
+			t.Fatalf("Where === json.Number(%q) found %d countries, want Egypt", literal, len(found))
+		}
+	})
 }
 
 // FuzzLookup feeds arbitrary codes to the lookups: a code that finds a country is a valid code and

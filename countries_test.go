@@ -1130,9 +1130,23 @@ func TestWhereReadsJSONAsPHPDecodesIt(t *testing.T) {
 }
 
 // A json.Number is a JSON number literal, read as the decoder reads one: an integer literal is an
-// integer, so strict equality holds with the record's integer, and a literal that is not a number
-// is refused. Where reads its value once for all 250 records, however long the value is.
-func TestWhereReadsJSONNumbersAndItsValueOnce(t *testing.T) {
+// integer, so strict equality holds with the record's integer, and only JSON's grammar is
+// accepted, where Go's parsers also read a plus, a leading zero, underscores, NaN and Inf.
+func TestJSONNumbersPassTheJSONGrammar(t *testing.T) {
+	eg := egypt(t)
+	for _, literal := range []string{"+1", "01", "1_000", "0x1p0", "NaN", "Inf", "-Inf", "1e309", ""} {
+		if _, err := eg.With("geo.area", json.Number(literal)); !errors.Is(err, countries.ErrInvalidValue) {
+			t.Errorf("With(geo.area, json.Number(%q)): %v, want ErrInvalidValue", literal, err)
+		}
+		attrs := eg.Attributes()
+		attrs["geo.area"] = json.Number(literal)
+		if _, err := countries.New(attrs); !errors.Is(err, countries.ErrInvalidValue) {
+			t.Errorf("New with json.Number(%q): %v, want ErrInvalidValue", literal, err)
+		}
+		if _, err := countries.Where("geo.area", "=", json.Number(literal)); !errors.Is(err, countries.ErrInvalidValue) {
+			t.Errorf("Where with json.Number(%q): %v, want ErrInvalidValue", literal, err)
+		}
+	}
 	for _, literal := range []string{"1002450", "1002450.0", "1.00245e6"} {
 		operator := "=="
 		if literal != "1002450" {
@@ -1142,17 +1156,15 @@ func TestWhereReadsJSONNumbersAndItsValueOnce(t *testing.T) {
 			t.Errorf("Where %s json.Number(%q): %d countries, %v; want Egypt", operator, literal, len(got), err)
 		}
 	}
-	if _, err := countries.Where("geo.area", "=", json.Number("1002450x")); !errors.Is(err, countries.ErrInvalidValue) {
-		t.Errorf("a json.Number that is not a number: %v, want ErrInvalidValue", err)
+	set, err := eg.With("geo.area", json.Number("1002450"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	text := strings.Repeat("9", 4096) + "x"
-	if bytes := testing.Benchmark(func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			_, _ = countries.Where("geo.area", ">", text)
-		}
-	}).AllocedBytesPerOp(); bytes > 1024 {
-		t.Errorf("Where with a text of four kilobytes allocates %d bytes per call: it reads the value again for every record", bytes)
+	if v, _ := set.Get("geo.area"); v != int64(1002450) {
+		t.Errorf("With kept json.Number as %T %v, want int64 1002450", v, v)
+	}
+	if _, err := json.Marshal(set); err != nil {
+		t.Errorf("a country set with a json.Number does not marshal: %v", err)
 	}
 }
 

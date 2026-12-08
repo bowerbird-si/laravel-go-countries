@@ -400,22 +400,36 @@ func TestIntKey(t *testing.T) {
 }
 
 // A json.Number is a JSON number literal, read as the decoder reads one: an integer literal is an
-// int64, the rest a float64, and a literal that is not a number is refused.
+// int64, the rest a float64, and only JSON's grammar is accepted, where Go's parsers also read a
+// plus, a leading zero, underscores, hexadecimal, NaN and Inf. The literal is JSON text and spends
+// from the call's bytes.
 func TestFromGoReadsJSONNumbers(t *testing.T) {
-	got, err := FromGo([]any{json.Number("7"), json.Number("-0"), json.Number("7.5"), json.Number("1e2")})
+	got, err := FromGo([]any{json.Number("7"), json.Number("-0"), json.Number("7.5"), json.Number("1e2"), json.Number("1E+5"), json.Number("-2.5e-3"), json.Number("12345678901234567890")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := Marshal(got); string(b) != `[7,0,7.5,100]` {
+	if b, _ := Marshal(got); string(b) != `[7,0,7.5,100,100000,-0.0025,1.2345678901234567e+19]` {
 		t.Errorf("json.Number values = %s", b)
 	}
-	if list := got.([]any); list[0] != int64(7) || list[3] != 100.0 {
+	if list := got.([]any); list[0] != int64(7) || list[3] != 100.0 || list[6] != 1.2345678901234567e+19 {
 		t.Errorf("json.Number values = %#v: an integer literal is an int64", list)
 	}
-	for _, literal := range []string{"7x", "", "0x10", "1e309"} {
-		if _, err := FromGo(json.Number(literal)); err == nil {
-			t.Errorf("json.Number(%q) was accepted", literal)
+	for _, literal := range []string{"7x", "", "+1", "01", "-01", "1_000", "0x1p0", "0x10", "NaN", "Inf", "-Inf", "Infinity", "1.", ".5", "1e", "1e+", "--1", "1e309", "-"} {
+		if _, err := FromGo(json.Number(literal)); !errors.Is(err, ErrInvalidNumber) {
+			t.Errorf("json.Number(%q) gave %v, want ErrInvalidNumber", literal, err)
 		}
+	}
+	// The literal's bytes are the call's: a literal past the budget is refused before it is read,
+	// and two halves of the budget do not fit in one call.
+	if _, err := FromGo(json.Number(strings.Repeat("1", MaxInput+1))); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a literal past the budget gave %v, want ErrTooLarge", err)
+	}
+	half := "0." + strings.Repeat("0", MaxInput/2+8) // zero, spelled at length: within the budget alone
+	if v, err := FromGo(json.Number(half)); err != nil || v != 0.0 {
+		t.Errorf("a literal of half the budget alone gave %v, %v", v, err)
+	}
+	if _, err := FromGo([]any{json.Number(half), json.Number(half)}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("two literals of half the budget in one call gave %v, want ErrTooLarge", err)
 	}
 }
 

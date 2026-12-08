@@ -35,9 +35,10 @@ const (
 
 // Errors returned by Parse and FromGo.
 var (
-	ErrTooLarge    = errors.New("attr: value is too large")
-	ErrTooDeep     = errors.New("attr: value is nested too deeply")
-	ErrUnsupported = errors.New("attr: value is not a JSON-compatible Go value")
+	ErrTooLarge      = errors.New("attr: value is too large")
+	ErrTooDeep       = errors.New("attr: value is nested too deeply")
+	ErrUnsupported   = errors.New("attr: value is not a JSON-compatible Go value")
+	ErrInvalidNumber = errors.New("attr: invalid number")
 )
 
 // A value in a tree is one of: nil, bool, string, int64, float64, []any (a list) or *Object (an
@@ -431,8 +432,14 @@ func parseList(dec *json.Decoder, depth int, b *budget) (any, error) {
 	return list, nil
 }
 
-// number keeps PHP's kinds: an integer literal is an int64, anything else a float64.
+// number reads a JSON number literal with PHP's kinds: an integer literal is an int64, anything
+// else a float64. The literal must have JSON's grammar, which Go's parsers exceed: they also read a
+// plus, a leading zero, underscores, hexadecimal, NaN and Inf. A number too large for a double is
+// an error, where PHP's json_decode gives INF.
 func number(literal string) (any, error) {
+	if !jsonNumber(literal) {
+		return nil, fmt.Errorf("%w: %s", ErrInvalidNumber, Clip(literal))
+	}
 	if !strings.ContainsAny(literal, ".eE") {
 		if i, err := strconv.ParseInt(literal, 10, 64); err == nil {
 			return i, nil
@@ -440,9 +447,49 @@ func number(literal string) (any, error) {
 	}
 	f, err := strconv.ParseFloat(literal, 64)
 	if err != nil {
-		return nil, fmt.Errorf("attr: invalid number %s", Clip(literal))
+		return nil, fmt.Errorf("%w: %s", ErrInvalidNumber, Clip(literal))
 	}
 	return f, nil
+}
+
+// jsonNumber reports whether literal is a JSON number: an optional minus, digits without a leading
+// zero, an optional fraction with its digits, and an optional exponent with its digits.
+func jsonNumber(literal string) bool {
+	i := 0
+	if i < len(literal) && literal[i] == '-' {
+		i++
+	}
+	digits := i
+	for i < len(literal) && literal[i] >= '0' && literal[i] <= '9' {
+		i++
+	}
+	if i == digits || (literal[digits] == '0' && i-digits > 1) {
+		return false
+	}
+	if i < len(literal) && literal[i] == '.' {
+		i++
+		fraction := i
+		for i < len(literal) && literal[i] >= '0' && literal[i] <= '9' {
+			i++
+		}
+		if i == fraction {
+			return false
+		}
+	}
+	if i < len(literal) && (literal[i] == 'e' || literal[i] == 'E') {
+		i++
+		if i < len(literal) && (literal[i] == '+' || literal[i] == '-') {
+			i++
+		}
+		exponent := i
+		for i < len(literal) && literal[i] >= '0' && literal[i] <= '9' {
+			i++
+		}
+		if i == exponent {
+			return false
+		}
+	}
+	return i == len(literal)
 }
 
 // Marshal returns v as compact JSON: object keys keep their order, an int64 is written without a
@@ -646,7 +693,14 @@ func fromGo(rv reflect.Value, depth int, b *budget) (any, error) {
 		return parseData(rv.Bytes(), depth, b)
 	}
 	if rv.Type() == numberType {
-		return number(rv.String()) // a json.Number is a JSON number literal, read as the decoder reads one
+		// A json.Number is a JSON number literal, read as the decoder reads one. It is JSON text,
+		// and spends from the call's bytes as a decoded document would.
+		literal := rv.String()
+		if len(literal) > MaxInput-b.bytes {
+			return nil, ErrTooLarge
+		}
+		b.bytes += len(literal)
+		return number(literal)
 	}
 	switch rv.Kind() {
 	case reflect.Interface, reflect.Pointer:
