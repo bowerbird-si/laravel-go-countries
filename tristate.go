@@ -16,19 +16,21 @@ const (
 )
 
 // Known reports whether the data sets the value: True or False, and not Unknown or a value no data
-// gives.
+// gives. Go-only: PHP has no such method, it compares with null.
 func (t Tristate) Known() bool { return t == True || t == False }
 
-// True reports whether the data sets the value to true. Unknown is not true.
+// True reports whether the data sets the value to true. Unknown is not true. Go-only: PHP has no
+// such method, it uses the value in an if.
 func (t Tristate) True() bool { return t == True }
 
-// False reports whether the data sets the value to false. Unknown is not false.
+// False reports whether the data sets the value to false. Unknown is not false. Go-only: PHP has no
+// such method, it compares with false.
 func (t Tristate) False() bool { return t == False }
 
-// IsZero reports whether the value is unknown: Unknown, or a value no data gives.
+// IsZero reports whether the value is unknown: Unknown, or a value no data gives. Go-only.
 func (t Tristate) IsZero() bool { return !t.Known() }
 
-// String returns "true", "false" or "" for an unknown value.
+// String returns "true", "false" or "" for an unknown value. Go-only: PHP has no such method.
 func (t Tristate) String() string {
 	switch t {
 	case True:

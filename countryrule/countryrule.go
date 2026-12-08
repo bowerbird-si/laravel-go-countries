@@ -40,7 +40,8 @@ type CountryRule struct{ message string }
 func Country() CountryRule { return CountryRule{} }
 
 // Message returns a rule that fails with text instead of CountryMessage. The text may hold the
-// framework's placeholders, such as :attribute.
+// framework's placeholders, such as :attribute. Go-only: PHP's rule carries no message; the
+// validator's translation does.
 func (r CountryRule) Message(text string) CountryRule {
 	r.message = text
 	return r
@@ -58,7 +59,8 @@ type CurrencyRule struct{ message string }
 // Currency returns the `currency` rule, the one PHP's provider registers by that name.
 func Currency() CurrencyRule { return CurrencyRule{} }
 
-// Message returns a rule that fails with text instead of CurrencyMessage.
+// Message returns a rule that fails with text instead of CurrencyMessage. Go-only: PHP's rule
+// carries no message; the validator's translation does.
 func (r CurrencyRule) Message(text string) CurrencyRule {
 	r.message = text
 	return r

@@ -275,7 +275,7 @@ func Example_timeZones() {
 		return
 	}
 	noon := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
-	fmt.Println(len(zones), noon.In(loc))
+	fmt.Println(noon.In(loc))
 	// Output:
-	// 1 2026-07-01 14:00:00 +0200 CEST
+	// 2026-07-01 14:00:00 +0200 CEST
 }

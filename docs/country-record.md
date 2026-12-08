@@ -51,14 +51,19 @@ ch.AltSpellings()
 case and fall back to the first entry when it doesn't match, as PHP's optional-argument getters do. For an
 exact lookup, use the map: `ch.NativeNames().Get("gsw")`.
 
-`Translations()` holds the country's common and official name in every language the data has, by ISO
-639-3 code and sorted by code. `TranslationIn("jpn")` returns one language, compared case-sensitively as
-PHP compares it, and falls back to the first language in sorted order:
+`Translations()` holds the country's common and official name in every language the data has, by language
+code, ordered as PHP's `ksort()` orders the keys: numbers by value, then the rest as text.
+`TranslationIn("jpn")` returns one language, compared case-sensitively as PHP compares it, and falls back to
+the first language in that order:
 
 ```go
 ch.TranslationIn("jpn").Common() // "スイス"
 ch.Translation().Common()        // "Schweiz": "deu" sorts first for Switzerland
 ```
+
+Native names set with `With` join the map, as they do in PHP. When their keys compare in no consistent
+order, such as `" 10"`, `"!"` and `10`, the port keeps its own order where PHP's comes from its sort; every
+name is still found by its key.
 
 ## Languages
 

@@ -112,7 +112,8 @@ func Example() {
 
 `Lookup` returns a `Set` of the country's divisions (states, provinces, regions) by code, in the file's
 order. Iterate it with `for code, division := range set.All()`. `Get(code)` matches the code exactly as
-the data spells it, as PHP's `getDivision($code)` does.
+the data spells it, as PHP's `getDivision($code)` does, and reports a code the data lacks as not
+found, where PHP returns `null`.
 
 198 of the 250 countries have divisions in the data. For the other 52, `Lookup` returns an empty `Set`
 and no error, where PHP returns `null`. An unknown country code gives `ErrInvalidCountry`, where PHP

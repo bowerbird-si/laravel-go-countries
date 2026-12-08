@@ -167,7 +167,7 @@ Most code ports line by line. These differences matter while you port:
 - **Codes only.** PHP builds a file path from the code given to `country()`; `Lookup` accepts country
   codes and nothing else.
 - **No silent `=`.** An unknown `where` operator is an error, not an equality test. A path longer than
-  512 bytes or 32 segments is `ErrInvalidPath`; PHP has no limit.
+  512 bytes, dots included, or more than 32 segments is `ErrInvalidPath`; PHP has no limit.
 - **No `TypeError`s.** Where PHP's declared return type rejects the data, the port returns a value: the
   fractional area of Monaco, the US Minor Outlying Islands and the Vatican; an empty string for codes the
   data holds as the integer 0 (EDGAR, ITU, FIFA, MARC, the international prefix); 0 and an empty list for
@@ -180,7 +180,11 @@ Most code ports line by line. These differences matter while you port:
 - **Three-state booleans.** `UsesPostalCode()`, `Landlocked()` and `EUMember()` return a `Tristate`.
   `.True()` is PHP's answer; `.Known()` tells "not recorded" from `false`.
 - **Empty instead of `null`.** Getters return zero values for missing data. `divisions.Lookup` returns an
-  empty `Set` for a country without divisions. Use `Get` when you need to tell absent from empty.
+  empty `Set` for a country without divisions, and `Set.Get` reports an unknown division code as not
+  found. Use `Get` when you need to tell absent from empty.
+- **Keys that compare in no consistent order.** `Translations()` keeps the port's own order for
+  native-name keys such as `" 10"`, `"!"` and `10`, where PHP's comes from its sort algorithm. Every
+  name is found by its key.
 - **Fixed time zone and locale lists.** They come from the pinned test environment, not from the server.
 - **Validation messages in English**, rules placed on fields instead of named in a rules string, and
   a rule that skips and runs on other values than Laravel's: see

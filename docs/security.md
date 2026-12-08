@@ -18,20 +18,23 @@ The answers are computed from data embedded in the module or from the applicatio
 
 | Input | Limit | Past it |
 | --- | --- | --- |
-| A JSON document, also as the value of `Where` | 16 MiB, 64 levels deep, 1,048,576 values in one call | `ErrInvalidValue` |
-| A Go value for `New` or `With` | The same count of values, counted before a slice is copied | `ErrInvalidValue` |
-| A `Where` path | 512 bytes and 32 segments | `ErrInvalidPath` |
+| JSON text: a document for `json.Unmarshal` into a `Country`, the value of `Where`, or `json.RawMessage` inside a Go value | 16 MiB in one call | `ErrInvalidValue` |
+| Nesting, in JSON and in a Go value | 64 levels | `ErrInvalidValue` |
+| A Go value for `New` or `With`, and any JSON document | 1,048,576 values created or reserved in one call, a slice's elements before it is copied | `ErrInvalidValue` |
+| A `Where` path, dots included | 512 bytes and 32 segments | `ErrInvalidPath` |
+
+The 16 MiB limit is the package's own parser's. `encoding/json` reads a whole document before it hands a `Country` to the package, so a limit on a request's size belongs where the request arrives. Malformed UTF-8 and unpaired surrogates in JSON strings are replaced with U+FFFD, as `encoding/json` does.
 
 Building a record costs time in proportion to its size: an object keeps an index of its keys from 32 on, so a document with tens of thousands of keys decodes in milliseconds. The limits and that index have tests, and the fuzz targets below ran against them.
 
 ## What the package enforces
 
-- A code is looked up in a table of the 250 codes. It is never used as a file path, where PHP's loader reads whichever file a path-like code names.
+- A code is looked up in a table of the 250 codes, and a file is named by the table's own spelling only. The code is never used as a file path, where PHP's loader reads whichever file a path-like code names.
 - Every list and map a getter returns is a copy, and `With` returns a copy of the country. A caller cannot change what another caller reads.
 - The caches are safe for concurrent use, and the tests run with the race detector.
 - The embedded files are generated from the pinned upstream release, and a test compares each one's SHA-256 with what PHP read.
 
-The fuzz targets are `FuzzParse` in `internal/attr` for the JSON decoder, and `FuzzUnmarshalJSON`, `FuzzWhere`, `FuzzLookup` and `FuzzRule` in the packages that take the input. Their seed corpora are committed under `testdata/fuzz/`. Run one for a minute with, for example:
+The fuzz targets are `FuzzParse` in `internal/attr` for the JSON decoder, and `FuzzUnmarshalJSON`, `FuzzRecord`, `FuzzWhere`, `FuzzWherePath`, `FuzzLookup` and `FuzzRule` in the packages that take the input. `FuzzWhere` and `FuzzWherePath` also hold every country `Where` returns to the comparison itself, and to the ones it leaves out. Their seed corpora are committed under `testdata/fuzz/`. Run one for a minute with, for example:
 
 ```sh
 go test -run '^$' -fuzz '^FuzzWhere$' -fuzztime 60s .

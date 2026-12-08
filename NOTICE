@@ -37,12 +37,8 @@ upstream's README credits as follows. The code of this module is MIT (LICENSE); 
 data is distributed under MIT AND ODbL-1.0, as kit.toml records.
 
 Country data, regions and divisions (data/, data/countries/, divisions/data/):
-    countries/countries, https://github.com/countries/countries. Licence: MIT. Its notice, as the
-    repository's LICENSE file reads:
-
-    Copyright (c) 2012-2015 hexorx
-    Copyright (c) 2015-2021 hexorx, rposborne
-    Copyright (c) 2022 hexorx, rposborne, pmor
+    hexorx/countries at commit b90e64959c292a593c6ae933a8a986853e65c58d (27th Sep, 2016), now
+    https://github.com/countries/countries. Licence: MIT. Its notice:
 
     MIT License
 
@@ -68,7 +64,9 @@ Country data, regions and divisions (data/, data/countries/, divisions/data/):
 GeoJSON boundaries and translations (geojson/data/, data/translations/):
     mledoze/countries, https://github.com/mledoze/countries. The database is under the Open Database
     License 1.0 and its contents under the Database Contents License 1.0; the texts are in
-    LICENSES/ODbL-1.0.txt and LICENSES/DBCL-1.0.txt. The notice of the commit the upstream credits:
+    LICENSES/ODbL-1.0.txt and LICENSES/DBCL-1.0.txt. The upstream's README credits the project for
+    its GeoJSON; its translations are the project's data too (2,528 of 2,534 language records are
+    identical at commit fd32420dfec05a0c9737a236fbee066c37f327fc). The notice of that commit:
 
     "This dataset is made available under the Open Database License:
      http://opendatacommons.org/licenses/odbl/1.0/
@@ -77,8 +75,8 @@ GeoJSON boundaries and translations (geojson/data/, data/translations/):
      http://opendatacommons.org/licenses/dbcl/1.0/"
 
 SVG flags (flags/data/):
-    They come with the upstream's MIT package, whose notice is above, and are not under the ODbL.
-    mledoze/countries, which the upstream credits for them, states in its README:
+    The SVG flags come with the upstream package, which is released under the MIT License. The
+    upstream credits them to mledoze/countries, whose README says today:
 
     "Flags are not licensed under the ODbL license; see <https://en.wikipedia.org/wiki/Wikipedia:Copyright_on_emblems> for more information."
 

@@ -63,19 +63,25 @@ currency, _ := countries.LookupCurrency(form.Currency)
 
 ```go
 members, err := countries.Where("extra.eu_member", "==", true)
-for _, c := range members {
-	svg, _ := flags.SVG(c.Alpha2())
-	fmt.Println(c.Name(), len(svg))
+if err != nil {
+	log.Fatal(err)
 }
+for _, c := range members[:2] {
+	svg, _ := flags.SVG(c.Alpha2())
+	fmt.Println(c.Name(), strings.HasPrefix(svg, "<svg"), len(svg))
+}
+// Output:
+// Austria true 176
+// Belgium true 204
 ```
 
-**How it works.** `Where` runs over the long list and keeps its order, so the 27 members come out sorted by code. `flags.SVG` takes the code in any case and returns the upstream's SVG document unchanged.
+**How it works.** `Where` runs over the long list and keeps its order, so the 27 members come out sorted by code, and dropping `[:2]` walks them all. `flags.SVG` takes the code in any case and returns the upstream's SVG document unchanged.
 
 **Pitfalls.**
 
 - The SVG is not sanitized. Serve it as `image/svg+xml` or show it in an `<img>` tag; see [Security](security.md).
-- `extra.eu_member` is `true` for 27 countries and missing for the others. For one country, `c.Extra().EUMember().True()` answers the same question.
-- This is `Example_euFlags` in `flags/example_test.go`.
+- `extra.eu_member` is `true` for 27 countries, `false` for the United Kingdom and missing for the rest. For one country, `c.Extra().EUMember()` is `countries.True`, `countries.False` or `countries.Unknown`; its `True()` answers the same question as the query.
+- This is `Example_euFlags` in `flags/example_test.go`, which CI runs.
 
 ## Time zones for a schedule
 
@@ -85,21 +91,24 @@ for _, c := range members {
 
 ```go
 ch, _ := countries.Lookup("ch")
-zones := ch.Timezones() // ["Europe/Zurich"]
+zones := ch.Timezones()
 loc, err := time.LoadLocation(zones[0])
 if err != nil {
-	return err
+	fmt.Println(err)
+	return
 }
 noon := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
-fmt.Println(noon.In(loc)) // 2026-07-01 14:00:00 +0200 CEST
+fmt.Println(noon.In(loc))
+// Output:
+// 2026-07-01 14:00:00 +0200 CEST
 ```
 
-**How it works.** `Timezones()` returns the IANA names from a snapshot, the same on every server. `time.LoadLocation` reads the rules from the host's zoneinfo, and `time/tzdata` links Go's copy into the binary.
+**How it works.** `Timezones()` returns the IANA names from a snapshot, the same on every server: one for Switzerland, `Europe/Zurich`. `time.LoadLocation` reads the rules from the host's zoneinfo, and `time/tzdata` links Go's copy into the binary.
 
 **Pitfalls.**
 
-- A name from the snapshot that the host's zoneinfo does not have gives an error. Handle it.
+- A name from the snapshot that the host's zoneinfo does not have gives an error. Handle it, as the example does.
 - A country with several zones, such as the United States with 29, needs a choice, not the first one.
-- This is `Example_timeZones` in `example_test.go`.
+- This is `Example_timeZones` in `example_test.go`, which CI runs.
 
 Next: [Migrating from PHP](migrating-from-php.md).

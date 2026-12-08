@@ -94,8 +94,8 @@ _, err := countries.Where("capital", "LIKE", "Cairo")
 
 - An operator PHP doesn't know gives `ErrInvalidOperator`. PHP compares with `=` instead, which hides
   typos.
-- A path longer than the limit gives `ErrInvalidPath`: 512 bytes for `Where`, 32 segments for
-  `WherePath`.
+- A path longer than the limit gives `ErrInvalidPath`: more than 512 bytes with its dots, or more
+  than 32 segments, for `Where` and `WherePath` alike.
 - A value that isn't JSON data, such as a channel or a function, gives `ErrInvalidValue`.
 
 Next: [Currencies](currencies.md).

@@ -1,13 +1,13 @@
 # laravel-go-countries
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-countries/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-countries/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%207%2C285%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT AND ODbL-1.0](https://img.shields.io/badge/licence-MIT%20AND%20ODbL--1.0-blue?style=flat)](#status-and-licence)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-countries/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-countries/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-go-countries/blob/main/docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%209%2C386%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT AND ODbL-1.0](https://img.shields.io/badge/licence-MIT%20AND%20ODbL--1.0-blue?style=flat)](#status-and-licence)
 <!-- /kit:badges -->
 
 Go port of [`rinvex/countries`](https://github.com/rinvex/countries): country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules.
 
-It returns what the PHP package returns, for every country and every getter, except for twenty-one
-deliberate differences, and is tested against 7,285 fixtures that PHP itself generated. The data is
+It returns what the PHP package returns, for every country and every getter, except for twenty-two
+deliberate differences, and is tested against 9,386 fixtures that PHP itself generated. The data is
 embedded in the module: no files to publish, no network, no configuration.
 
 **Status:** in development, not released yet.
@@ -54,26 +54,29 @@ Follows [rinvex/countries](https://github.com/rinvex/countries) v9.1.0 (commit `
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| full | 103 | 82 | 21 | 0 | 7,285 | 2026-12-06 |
+| full | 104 | 82 | 22 | 0 | 9,386 | 2026-12-08 |
 
-Every ability is listed in [`parity.toml`](parity.toml), with the tests that cover it or the reason it differs.
+Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/laravel-go-countries/blob/main/parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
 
 ## Differences from PHP
 
-Twenty-one abilities differ on purpose. [`parity.toml`](parity.toml) gives each one's reason and tests.
+Twenty-two abilities differ on purpose. [`parity.toml`](parity.toml) gives each one's reason and tests.
 
 Codes and queries:
 
 - **A code is only a code.** PHP builds a file path from the code, so `country('../translations/eg')`
   reads another file and `country('longlist')` reads the long list as one record. `Lookup` accepts
-  two-letter country codes only; anything else is `ErrInvalidCountry`.
+  two-letter country codes only; anything else is `ErrInvalidCountry`. No lookup builds a file
+  name from the code it is given.
 - **An unknown `where` operator is an error.** `Where("capital", "LIKE", "Cairo")` gives
   `ErrInvalidOperator`, where PHP silently compares with `=`. A path longer than 512 bytes or 32
-  segments gives `ErrInvalidPath`; PHP has no limit.
+  segments, dots included, gives `ErrInvalidPath`; PHP has no limit.
 - **An unknown code is an error for the assets too.** `flags.SVG`, `geojson.Lookup` and
   `divisions.Lookup` report `ErrInvalidCountry`; PHP's `getFlag()`, `getGeoJson()` and
   `getDivisions()` return null.
+- **Divisions are typed.** A country without divisions gives an empty `divisions.Set`, and `Set.Get`
+  reports a code the data lacks as not found; PHP's `getDivisions()` and `getDivision()` return null.
 
 Where PHP throws a `TypeError` or `ValueError`:
 
@@ -101,6 +104,14 @@ Values that don't change:
   the expected shapes.
 - **Time zones and locales are a snapshot.** `Timezones()` and `Locales()` return the lists of the pinned
   test environment (tzdata 2026.5, ICU 72.1), the same on every server. PHP reads the server's own.
+
+A limit of PHP's own sort:
+
+- **Keys that compare in no consistent order.** `Translations()` orders its keys with the comparison
+  PHP's `ksort()` uses, which gives one order for most keys. Native names set with keys such as
+  `" 10"`, `"!"` and `10`, which the merge renumbers to `0`, leave that comparison circular: PHP's
+  order then comes from its own sort algorithm. The port holds the same names and answers each one
+  the same, but another one may come first for `Translation()`.
 
 Laravel:
 
@@ -136,19 +147,21 @@ standard library alone.
 ## Compatibility
 
 <!-- kit:compatibility -->
-| Module | Framework | Go |
-| --- | --- | --- |
-| `github.com/bowerbird-si/laravel-go-countries` | `go.laravel.com` v0.2.0 | 1.27 |
+| Module | Framework | Lowest supported | Latest tested | Go |
+| --- | --- | --- | --- | --- |
+| `github.com/bowerbird-si/laravel-go-countries` | `go.laravel.com` v0.2.0 | v0.2.0 | v0.2.0 | 1.27 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-98 tests · 7,285 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+104 tests · 9,386 PHP fixtures · 7 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
 ## Related packages
 
 - [`laravel-rust-countries`](https://github.com/bowerbird-si/laravel-rust-countries): the Rust version of this package.
+- [`laravel-go-phone`](https://github.com/bowerbird-si/laravel-go-phone) ([docs](https://oss.bowerbird.si/go-phone/)): parse, validate and format phone numbers using ISO country codes.
+- [`laravel-go-iban`](https://github.com/bowerbird-si/laravel-go-iban) ([docs](https://oss.bowerbird.si/go-iban/)): validate IBAN bank accounts using the same ISO country codes.
 <!-- /kit:related -->
 
 ## Contributing
@@ -177,11 +190,13 @@ unchanged. Those files come from:
 Licence: `MIT AND ODbL-1.0`. The [MIT licence](LICENSE) covers the code. See [NOTICE](NOTICE) and [LICENSES/](LICENSES/) for bundled data.
 <!-- /kit:licence -->
 
-Maintenance status: active. The embedded data files keep their sources' licences: MIT for the
-country data, regions and divisions, and for the SVG flags, which come with the upstream's MIT
-package and are not under the ODbL; the Open Database License 1.0 for the GeoJSON boundaries and
-the translations, and the Database Contents License 1.0 for their contents; and ICU's licence for
-the locale table, next to the IANA time zone names in the public domain. An emblem has its own
-copyright status, so check a flag's before you reuse it.
+Maintenance status: active. The embedded data files keep the terms of their sources. The country
+data, regions and divisions come under MIT. The translations and the boundaries are
+mledoze/countries data: its database is under the Open Database License 1.0 and its contents under
+the Database Contents License 1.0, and both texts ship in the repository. The SVG flags come with
+the upstream package, which is released under the MIT License; mledoze/countries, which the upstream
+credits for them, says they are not licensed under the ODbL. An emblem has its own copyright
+status, so check a flag's before you reuse it. The time zone and locale tables follow the terms
+named in [`NOTICE`](NOTICE).
 
 Community package, not affiliated with Laravel.

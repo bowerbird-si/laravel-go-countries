@@ -28,7 +28,7 @@ Symptom, cause and fix for the failures that come up with this package: the erro
 
 ## `Where` returns `ErrInvalidPath`
 
-**Cause.** The path is longer than 512 bytes or has more than 32 segments. PHP has no limit, so a long path simply matched nothing there.
+**Cause.** The path is longer than 512 bytes with its dots, or has more than 32 segments. PHP has no limit, so a long path simply matched nothing there.
 
 **Fix.** Build the path from a fixed set of segments rather than from a request. `ErrInvalidValue` means the value was not JSON data or was past the limits in [Security](security.md#limits).
 

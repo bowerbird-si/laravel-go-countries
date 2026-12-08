@@ -79,10 +79,11 @@ func newSet(raw any) Set {
 	return set
 }
 
-// Len returns the number of divisions.
+// Len returns the number of divisions. Go-only: PHP has no such method, it counts the array.
 func (s Set) Len() int { return len(s.keys) }
 
-// Codes returns the division codes in the file's order, as a fresh slice.
+// Codes returns the division codes in the file's order, as a fresh slice. Go-only: PHP has no such
+// method; its array_keys() gives the same.
 func (s Set) Codes() []string { return slices.Clone(s.keys) }
 
 // Get returns the division with the given code, spelled exactly as in the data, and whether it
@@ -96,7 +97,7 @@ func (s Set) Get(code string) (Division, bool) {
 	return Division{}, false
 }
 
-// All iterates the codes and divisions in the file's order.
+// All iterates the codes and divisions in the file's order, as PHP's foreach does. Go-only.
 func (s Set) All() iter.Seq2[string, Division] {
 	return func(yield func(string, Division) bool) {
 		for i := range s.keys {
@@ -138,7 +139,8 @@ func newDivision(value any) Division {
 // have a null name; they return "".
 func (d Division) Name() string { return d.name }
 
-// IsZero reports whether d is the zero value, which is no division.
+// IsZero reports whether d is the zero value, which is no division. Go-only: PHP has no such
+// method.
 func (d Division) IsZero() bool { return d.geo == nil && d.name == "" && d.altNames == nil }
 
 // AltNames returns other names of the division, such as ["Alexandria", "Alexandrie"]: PHP's alt_names.

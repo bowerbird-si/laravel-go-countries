@@ -65,8 +65,9 @@ func (e Extra) AR5() string { return e.text("ar5") }
 // getAddressFormat().
 func (e Extra) AddressFormat() string { return e.text("address_format") }
 
-// EUMember reports whether the country is a member of the European Union. The data says so for 28
-// countries and says nothing for the others, which are Unknown. PHP: isEuMember().
+// EUMember reports whether the country is a member of the European Union. The data says so for 27
+// countries, says no for the United Kingdom alone, and says nothing for the rest, which are
+// Unknown. PHP: isEuMember().
 func (e Extra) EUMember() Tristate { return tristate(e.c.raw("extra.eu_member")) }
 
 // DataProtection returns the data-protection regime, "GDPR" or "Other". PHP: getDataProtection(),
@@ -106,7 +107,7 @@ type VATRates struct {
 	record       *attr.Object
 }
 
-// IsZero reports whether there are no rates.
+// IsZero reports whether there are no rates. Go-only: PHP has no such method.
 func (v VATRates) IsZero() bool { return v.record == nil }
 
 // MarshalJSON writes the record the data holds: standard, reduced, super_reduced and parking as the
