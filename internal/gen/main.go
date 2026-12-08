@@ -64,9 +64,11 @@ func run(upstream, fixtures string, check bool) error {
 	if err != nil {
 		return err
 	}
-	if err := verifyUpstream(upstream); err != nil {
+	commit, err := verifyUpstream(upstream)
+	if err != nil {
 		return err
 	}
+	src = source{dir: upstream, commit: commit}
 	outputs, err := generate(upstream, fixtures)
 	if err != nil {
 		return err
@@ -95,34 +97,86 @@ func moduleRoot() (string, error) {
 }
 
 // verifyUpstream checks that the checkout is the pinned release: by its commit when it is a git
-// checkout, and by the first version heading of its changelog otherwise.
-func verifyUpstream(dir string) error {
+// checkout, and by the first version heading of its changelog otherwise. It returns the commit
+// it verified, or nothing for a checkout without Git metadata.
+func verifyUpstream(dir string) (string, error) {
 	if _, err := os.Stat(filepath.Join(dir, "resources", "data", "longlist.json")); err != nil {
-		return fmt.Errorf("%s is not a checkout of %s: no resources/data/longlist.json", dir, upstreamPackage)
+		return "", fmt.Errorf("%s is not a checkout of %s: no resources/data/longlist.json", dir, upstreamPackage)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 		out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
 		if err != nil {
-			return fmt.Errorf("git rev-parse HEAD in %s: %w", dir, err)
+			return "", fmt.Errorf("git rev-parse HEAD in %s: %w", dir, err)
 		}
 		if commit := strings.TrimSpace(string(out)); commit != upstreamCommit {
-			return fmt.Errorf("%s is at commit %s, but the pinned release %s is %s", dir, commit, upstreamVersion, upstreamCommit)
+			return "", fmt.Errorf("%s is at commit %s, but the pinned release %s is %s", dir, commit, upstreamVersion, upstreamCommit)
 		}
-		return nil
+		return upstreamCommit, nil
 	}
 	changelog, err := os.ReadFile(filepath.Join(dir, "CHANGELOG.md"))
 	if err != nil {
-		return fmt.Errorf("%s has no git metadata and no CHANGELOG.md, so its version can't be checked", dir)
+		return "", fmt.Errorf("%s has no git metadata and no CHANGELOG.md, so its version can't be checked", dir)
 	}
 	for _, line := range strings.Split(string(changelog), "\n") {
 		if strings.HasPrefix(line, "## ") {
 			if strings.Contains(line, upstreamVersion) {
-				return nil
+				return "", nil
 			}
-			return fmt.Errorf("%s's newest changelog entry is %q, not %s", dir, strings.TrimSpace(line), upstreamVersion)
+			return "", fmt.Errorf("%s's newest changelog entry is %q, not %s", dir, strings.TrimSpace(line), upstreamVersion)
 		}
 	}
-	return fmt.Errorf("%s's CHANGELOG.md has no version heading", dir)
+	return "", fmt.Errorf("%s's CHANGELOG.md has no version heading", dir)
+}
+
+// src is where generate reads the upstream's files.
+var src source
+
+// source reads the upstream's files from the commit that was verified when the checkout has Git
+// metadata, and from the directory otherwise. A working tree can differ from its HEAD, and a
+// symlink in it can lead out of the checkout; a Git object can do neither.
+type source struct {
+	dir    string
+	commit string // "" reads the directory
+}
+
+// readFile returns the bytes of path.
+func (s source) readFile(path string) ([]byte, error) {
+	if s.commit == "" {
+		return os.ReadFile(path)
+	}
+	name, err := filepath.Rel(s.dir, path)
+	if err != nil {
+		return nil, err
+	}
+	out, err := exec.Command("git", "-C", s.dir, "show", s.commit+":"+filepath.ToSlash(name)).Output()
+	if err != nil {
+		return nil, fmt.Errorf("git show %s:%s: %w", s.commit[:12], name, err)
+	}
+	return out, nil
+}
+
+// list returns the names in dir, sorted as Git lists them.
+func (s source) list(dir string) ([]string, error) {
+	if s.commit == "" {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, len(entries))
+		for i, entry := range entries {
+			names[i] = entry.Name()
+		}
+		return names, nil
+	}
+	name, err := filepath.Rel(s.dir, dir)
+	if err != nil {
+		return nil, err
+	}
+	out, err := exec.Command("git", "-C", s.dir, "ls-tree", "--name-only", s.commit+":"+filepath.ToSlash(name)).Output()
+	if err != nil {
+		return nil, fmt.Errorf("git ls-tree %s:%s: %w", s.commit[:12], name, err)
+	}
+	return strings.Split(strings.TrimSpace(string(out)), "\n"), nil
 }
 
 type output struct {
@@ -195,16 +249,16 @@ func generate(upstream, fixtures string) ([]output, error) {
 	if !slices.Equal(sortedKeys(currencies), sortedKeys(shortlistCurrencies)) {
 		return nil, fmt.Errorf("the longlist currencies differ from the shortlist currencies")
 	}
-	entries, err := os.ReadDir(filepath.Join(res, "divisions"))
+	entries, err := src.list(filepath.Join(res, "divisions"))
 	if err != nil {
 		return nil, err
 	}
-	for _, entry := range entries {
-		code := strings.TrimSuffix(entry.Name(), ".json")
+	for _, name := range entries {
+		code := strings.TrimSuffix(name, ".json")
 		if !slices.Contains(codes, code) {
-			return nil, fmt.Errorf("divisions/%s is not a country in the data", entry.Name())
+			return nil, fmt.Errorf("divisions/%s is not a country in the data", name)
 		}
-		add("divisions/data/"+code+".json.gz", gzipFile(filepath.Join(res, "divisions", entry.Name())))
+		add("divisions/data/"+code+".json.gz", gzipFile(filepath.Join(res, "divisions", name)))
 	}
 
 	// The code tables.
@@ -451,7 +505,7 @@ func sortedKeys(set map[string]bool) []string {
 }
 
 func readJSON(path string) (*attr.Object, error) {
-	data, err := os.ReadFile(path)
+	data, err := src.readFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +519,7 @@ func readJSON(path string) (*attr.Object, error) {
 // gzipFile returns the file's bytes gzipped with an empty header, so the output depends on the
 // content only.
 func gzipFile(path string) []byte {
-	data, err := os.ReadFile(path)
+	data, err := src.readFile(path)
 	if err != nil {
 		panic(err)
 	}
