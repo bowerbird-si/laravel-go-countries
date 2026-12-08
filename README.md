@@ -164,7 +164,7 @@ standard library alone.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-110 tests · 9,386 PHP fixtures · 8 fuzz targets (counted by `kit readme`)
+112 tests · 9,386 PHP fixtures · 8 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

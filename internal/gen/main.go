@@ -103,11 +103,11 @@ func verifyUpstream(dir string) (string, error) {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		return "", fmt.Errorf("%s is not a Git checkout: the generator reads the upstream's files from the pinned commit's objects", dir)
 	}
-	out, err := source{dir: dir}.git("rev-parse", "HEAD")
+	commit, err := headCommit(dir)
 	if err != nil {
-		return "", fmt.Errorf("git rev-parse HEAD in %s: %w", dir, err)
+		return "", err
 	}
-	if commit := strings.TrimSpace(string(out)); commit != upstreamCommit {
+	if commit != upstreamCommit {
 		return "", fmt.Errorf("%s is at commit %s, but the pinned release %s is %s", dir, commit, upstreamVersion, upstreamCommit)
 	}
 	return upstreamCommit, nil

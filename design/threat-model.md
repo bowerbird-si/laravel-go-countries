@@ -60,7 +60,7 @@ as `encoding/json` does. They are neither an error nor a path into another file.
 | A data race under concurrent use | the caches are `sync.Once` and `atomic.Pointer`; the suite runs with `-race` | `TestConcurrentUse` |
 | A panic on an input nobody wrote a test for | fuzz targets for every input above, with their seeds in the test files; `FuzzWhere` and `FuzzWherePath` also hold each result to the comparison, country by country; `FuzzNumber` holds every `json.Number` to JSON's number grammar; the two round-trip targets skip a value near the parser's limit, whose JSON can be a few bytes longer than its text | `FuzzParse`, `FuzzUnmarshalJSON`, `FuzzRecord`, `FuzzNumber`, `FuzzWhere`, `FuzzWherePath`, `FuzzLookup`, `FuzzRule` |
 | A vulnerable dependency | the data packages import the standard library alone; `govulncheck` runs in CI | `deps_test.go`, `scripts/kit ci` |
-| A supply-chain change to the data | the embedded files are generated from the pinned upstream commit, which the generator verifies in a Git checkout before it reads the commit's objects, replacement objects disabled, and compared by SHA-256 | `TestConformanceResources` and the assets' copies of it |
+| A supply-chain change to the data | the embedded files are generated from the pinned upstream commit, which the generator verifies in a Git checkout before it reads the commit's objects, replacement objects disabled, and compared by SHA-256 | `internal/gen`'s `TestSourceReadsTheVerifiedObjects` and `TestVerifyUpstream`; `TestConformanceResources` and the assets' copies of it |
 
 ## What the package does not do
 
