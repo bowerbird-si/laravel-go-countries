@@ -145,10 +145,13 @@ moved.Capital() // "Alexandria"
 
 The copy must still hold the six attributes every country needs (the common, official, native and
 native official names, and the alpha-2 and alpha-3 codes), or `With` returns `ErrMissingAttributes`. A
-value that isn't JSON data gives `ErrInvalidValue`.
+value that isn't JSON data gives `ErrInvalidValue`. A `json.Number` is read as a decoder reads a
+number, so it has to follow JSON's grammar: `json.Number("1_000")` gives `ErrInvalidValue`, where
+`strconv.ParseFloat` reads the literal as 1000.
 
 The typed getters expect the data's shapes. If `With` stores a map where a getter expects a list, the
-getter returns nothing for it.
+getter returns nothing for it. The map getters keep a list keyed by its index and read each element
+as their type: `Languages()` gives an empty string for a language that is not a text.
 
 ## Building and serialising records
 

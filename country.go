@@ -277,8 +277,8 @@ func (c Country) currency(code string) Currency {
 
 // Currencies returns the country's currencies by code, in the data's order. PHP: getCurrencies().
 //
-// On a country from the short list the result holds the one currency by its code alone, where PHP
-// returns null.
+// On a country from the short list the result holds the one currency by its code alone, where PHP's
+// getCurrencies(), declared `?array`, throws a TypeError for the scalar.
 func (c Country) Currencies() Map[Currency] {
 	var m Map[Currency]
 	switch v := c.raw("currency").(type) {

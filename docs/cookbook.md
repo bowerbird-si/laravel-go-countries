@@ -49,6 +49,10 @@ errs, err := validation.Validate(context.Background(), &form,
 if err != nil {
 	log.Fatal(err)
 }
+if len(errs) > 0 {
+	fmt.Println(errs)
+	return
+}
 country, _ := countries.Lookup(form.Country)
 currency, _ := countries.LookupCurrency(form.Currency)
 fmt.Println(len(errs), country.Alpha2(), currency.Code(), strings.EqualFold(form.Country, country.Alpha2()))
@@ -56,7 +60,7 @@ fmt.Println(len(errs), country.Alpha2(), currency.Code(), strings.EqualFold(form
 // 0 BE EUR true
 ```
 
-**How it works.** Both rules take a code in any case, so `be` and `eur` pass. `rule.Required` comes first: without it the rules skip a field that is missing, null or blank. `Lookup` and `LookupCurrency` then give the records, whose `Alpha2()` and `Code()` are the uppercase spellings to store.
+**How it works.** Both rules take a code in any case, so `be` and `eur` pass. `rule.Required` comes first: without it the rules skip a field that is missing, null or blank. A failed rule puts its message in `errs` and is no error, so the form shows `errs` to the customer and stops there. `Lookup` and `LookupCurrency` then give the records, whose `Alpha2()` and `Code()` are the uppercase spellings to store.
 
 **Pitfalls.**
 

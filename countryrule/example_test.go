@@ -73,6 +73,12 @@ func Example_checkout() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// The rules ran: a failure is in errs, and the codes are looked up and stored only when
+	// there is none.
+	if len(errs) > 0 {
+		fmt.Println(errs)
+		return
+	}
 	country, _ := countries.Lookup(form.Country)
 	currency, _ := countries.LookupCurrency(form.Currency)
 	fmt.Println(len(errs), country.Alpha2(), currency.Code(), strings.EqualFold(form.Country, country.Alpha2()))

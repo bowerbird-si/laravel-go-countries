@@ -68,7 +68,8 @@ PHP's two-argument form, `where('capital', 'Cairo')`, is `Where("capital", "=", 
   matches the countries whose landlocked flag is missing, and also those where it is `false`, because
   `null == false` in PHP.
 - `WherePath(segments, operator, value)` takes the path already split, for a key that contains a dot.
-  With `nil` segments it compares the whole record.
+  With `nil` segments it compares the whole record. The segments are strings: PHP's key array can
+  also hold `null`, which ends the path there.
 
 ### Operators
 
@@ -81,9 +82,10 @@ PHP's two-argument form, `where('capital', 'Cairo')`, is `Where("capital", "=", 
 | `<` `>` `<=` `>=` | PHP's ordering, with its conversions between strings and numbers |
 
 The value is any JSON-compatible Go value: `nil`, a `bool`, a number, a `string`, a slice, a
-`map[string]any` or a `json.RawMessage`. A map is compared with its keys in sorted order, a
-`json.RawMessage` in the order of its object. Key order matters to `===` and to `<` and `>` on whole
-arrays, because PHP's arrays keep their order.
+`map[string]any`, a `json.RawMessage` or a `json.Number`. A map is compared with its keys in sorted
+order, a `json.RawMessage` in the order of its object, and a `json.Number` as a decoder reads a
+number: `json.Number("1002450")` is the integer, equal to Egypt's area under `===`. Key order
+matters to `===` and to `<` and `>` on whole arrays, because PHP's arrays keep their order.
 
 ### Errors
 
@@ -97,5 +99,6 @@ _, err := countries.Where("capital", "LIKE", "Cairo")
 - A path longer than the limit gives `ErrInvalidPath`: more than 512 bytes with its dots, or more
   than 32 segments, for `Where` and `WherePath` alike.
 - A value that isn't JSON data, such as a channel or a function, gives `ErrInvalidValue`, and so does a JSON number beyond the range of a double, such as `1e309`. PHP's `json_decode` reads that number as `INF`.
+- A `json.Number` follows JSON's grammar, not Go's parsers: `+1`, `01`, `1_000`, `NaN` and `Inf` give `ErrInvalidValue`. A decoder that uses `UseNumber` never produces them; this is for values an application builds itself.
 
 Next: [Currencies](currencies.md).

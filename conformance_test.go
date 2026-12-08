@@ -600,9 +600,19 @@ func longlistCurrencies(t *testing.T, php *attr.Object) {
 			numeric = int(n)
 		case string:
 			numeric, _ = strconv.Atoi(n)
+		default:
+			t.Errorf("currency %s: PHP spells iso_4217_numeric as %#v, neither an integer nor a text", code, n)
+		}
+		name := "" // PHP leaves the name null for a currency that has none
+		switch n := fixtures.Get(record, "iso_4217_name").(type) {
+		case nil:
+		case string:
+			name = n
+		default:
+			t.Errorf("currency %s: PHP spells iso_4217_name as %#v, neither a text nor null", code, n)
 		}
 		minor, _ := fixtures.Get(record, "iso_4217_minor_unit").(int64)
-		if currency.Code() != code || currency.Name() != text(fixtures.Get(record, "iso_4217_name")) || currency.Numeric() != numeric || currency.MinorUnit() != int(minor) {
+		if currency.Code() != code || currency.Name() != name || currency.Numeric() != numeric || currency.MinorUnit() != int(minor) {
 			t.Errorf("LookupCurrency(%s) gives %q %d %q %d; PHP %s", code, currency.Code(), currency.Numeric(), currency.Name(), currency.MinorUnit(), fixtures.Show(details))
 		}
 		// Currencies() holds that same value: a Currency compares by all it holds.
@@ -938,24 +948,26 @@ func TestConformanceCountryByCode(t *testing.T) {
 				phpThrewTypeError(t, id, result)
 				t.Fatalf("PHP threw %v; no diverged row of parity.toml records %s", fixtures.Get(result, "error"), id)
 			default:
-				fixtures.Equal(t, got, byCodeExpect(id, value), id)
+				fixtures.Equal(t, got, byCodeExpect(t, id, value), id)
 			}
 		})
 	}
 }
 
 // byCodeExpect is PHP's answer where the port's shape differs from a value: no string for a null, and
-// the answer of the diverged row countries.country.getters_on_reshaped_attributes.
-func byCodeExpect(id string, value any) any {
+// the answer of the diverged row countries.country.getters_on_reshaped_attributes. It fails for a
+// value of another type than it expects, so that a conversion cannot hide a mismatch.
+func byCodeExpect(t *testing.T, id string, value any) any {
+	t.Helper()
 	switch id {
 	case "country-native-name-shortlist-shape", "country-language-aq-has-none", "country-language-null-first":
 		list, _ := value.([]any)
 		for i, item := range list {
-			list[i] = text(item)
+			list[i] = stringOrNull(t, id, item)
 		}
 		return list
 	case "country-language-shortlist-shape":
-		return text(value)
+		return stringOrNull(t, id, value)
 	case "country-tld-on-a-map":
 		// TLDs is a list of strings, so it gives none for a map the application set, where PHP
 		// returns the map itself.
@@ -963,6 +975,19 @@ func byCodeExpect(id string, value any) any {
 	}
 	if value == nil {
 		return "" // a string getter that answers null
+	}
+	return value
+}
+
+// stringOrNull is what a string getter gives for PHP's value: the value for a string, an empty
+// string for a null, and a failure for anything else, which no diverged row records.
+func stringOrNull(t *testing.T, id string, value any) any {
+	t.Helper()
+	if value == nil {
+		return ""
+	}
+	if _, ok := value.(string); !ok {
+		t.Fatalf("%s: PHP answered %#v where the port gives a string; no diverged row records it", id, value)
 	}
 	return value
 }

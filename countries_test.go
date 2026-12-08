@@ -837,8 +837,22 @@ func TestGettersReadTheShapesTheDataNeverUses(t *testing.T) {
 	shaped, _ = shaped.With("geo.landlocked", 1)
 	shaped, _ = shaped.With("extra.eu_member", 17)
 	shaped, _ = shaped.With("extra.ar5", 17)
-	if shaped.Geo().UsesPostalCode() != countries.Unknown || shaped.Geo().Landlocked() != countries.Unknown || shaped.Extra().EUMember() != countries.Unknown || shaped.Extra().AR5() != "" {
-		t.Errorf("values of another type: UsesPostalCode %v, Landlocked %v, EUMember %v, AR5 %q; PHP answers yes, 1, 17 and 17", shaped.Geo().UsesPostalCode(), shaped.Geo().Landlocked(), shaped.Extra().EUMember(), shaped.Extra().AR5())
+	shaped, _ = shaped.With("extra.data_protection", map[string]any{"a": 1})
+	if shaped.Geo().UsesPostalCode() != countries.Unknown || shaped.Geo().Landlocked() != countries.Unknown || shaped.Extra().EUMember() != countries.Unknown || shaped.Extra().AR5() != "" || shaped.Extra().DataProtection() != "" {
+		t.Errorf("values of another type: UsesPostalCode %v, Landlocked %v, EUMember %v, AR5 %q, DataProtection %q; PHP answers yes, 1, 17, 17 and the map", shaped.Geo().UsesPostalCode(), shaped.Geo().Landlocked(), shaped.Extra().EUMember(), shaped.Extra().AR5(), shaped.Extra().DataProtection())
+	}
+	// A list the application set stays, keyed by its index, and each element is read as the getter's
+	// type. PHP returns ["test", 42] from getCurrencies() and ["first", 42] from getLanguages().
+	currencies, _ := eg.With("currency", []any{"test", int64(42)})
+	if b, _ := json.Marshal(currencies.Currencies()); string(b) != `[{"iso_4217_code":"0"},{"iso_4217_code":"1"}]` {
+		t.Errorf("Currencies of a list of a text and a number: %s", b)
+	}
+	languages, _ := eg.With("languages", []any{"first", int64(42)})
+	if b, _ := json.Marshal(languages.Languages()); string(b) != `["first",""]` {
+		t.Errorf("Languages of a list of a text and a number: %s", b)
+	}
+	if tlds, _ := eg.With("tld", []any{"eg", int64(1)}); !slices.Equal(tlds.TLDs(), []string{"eg"}) {
+		t.Errorf("TLDs of a list with a number in it: %v, want the text alone", tlds.TLDs())
 	}
 }
 

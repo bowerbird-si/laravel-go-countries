@@ -51,6 +51,20 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - `Translations()` named its file after the record's own code. It names it after the fixed table's
   spelling, as every other lookup does, so no file name comes from input.
 - An unknown `Where` operator was repeated in full in its error. Long values are clipped.
+- `Where` read its value again as a number for every record when it was compared with a text field
+  or an array, so a numeric text of four kilobytes against `capital` took 3.8 ms and 1 MB a query.
+  The value is read once, each element of an array included: 13 µs and 48 bytes.
+- A `json.Number` was read with Go's parsers: `+1`, `01`, `NaN` and `Inf` built a record that
+  `json.Marshal` then failed on, and its bytes did not count towards the 16 MiB limit. It follows
+  JSON's grammar now and is `ErrInvalidValue` otherwise, from `New`, `With` and `Where` alike.
+- `Get` allocated twice for a key that is not an index of a list. It allocates nothing.
+- The generator accepted a directory without Git metadata once its changelog named the release,
+  and it read Git with replacement objects enabled. It requires a Git checkout at the pinned
+  commit, and reads with replacements disabled.
+- The README and the guide said the map getters keep a list as it is. They read each element as
+  their type, and the reshaped-attribute row of `parity.toml` says so.
+- The cookbook's checkout recipe looked the codes up after its rules had failed. It shows the
+  failures and stops, as the example CI runs does.
 
 ### Changed
 
