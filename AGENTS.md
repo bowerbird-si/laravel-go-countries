@@ -2,7 +2,7 @@
 
 country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules.
 
-This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/d753fa5ea89c1a4a6c37b797eb5e91ba0b92e33f/STANDARDS.md)
+This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/073c2a5c26ee334b40b144cbcaefe30eb9666d86/STANDARDS.md)
 at the kit commit pinned in `kit.toml`. The skills in `.agents/skills/` teach the workflows; read the
 matching one before you start:
 

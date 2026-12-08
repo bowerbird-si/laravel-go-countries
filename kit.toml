@@ -2,15 +2,15 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.3.4"
-commit = "d753fa5ea89c1a4a6c37b797eb5e91ba0b92e33f"
+version = "0.3.12"
+commit = "073c2a5c26ee334b40b144cbcaefe30eb9666d86"
 
 [package]
 name = "laravel-go-countries"
 slug = "go-countries"
 language = "go"
 kind = "port"
-license = "MIT AND ODbL-1.0"    # the code is MIT; the bundled boundaries and flags are under ODbL-1.0 (NOTICE, LICENSES/)
+license = "MIT AND ODbL-1.0"    # the code is MIT; the bundled translations and boundaries are under ODbL-1.0 (NOTICE, LICENSES/)
 description = "Go port of rinvex/countries: country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules."
 status = "pre-release"          # pre-release until the first release, then alpha | beta | stable
 laravel = true
@@ -22,6 +22,15 @@ used_in_bowerbird = false       # true only when Bowerbird runs it
 [readme]
 listed = false                  # true once the package's listing on oss.bowerbird.si is approved; the site lists only packages with true
 scorecard_badge = false         # true once an OpenSSF Scorecard report is published
+
+[[readme.related]]
+package = "laravel-go-phone"
+why = "parse, validate and format phone numbers using ISO country codes"
+
+[[readme.related]]
+package = "laravel-go-iban"
+why = "validate IBAN bank accounts using the same ISO country codes"
+
 
 [ci]
 services = []                   # postgres, redis, mysql: started by `kit ci` in CI
