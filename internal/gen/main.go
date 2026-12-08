@@ -45,7 +45,7 @@ const (
 var managedDirs = []string{"data", "data/lists", "data/countries", "data/translations", "flags/data", "geojson/data", "divisions/data"}
 
 func main() {
-	upstream := flag.String("upstream", os.Getenv("COUNTRIES_UPSTREAM"), "checkout of "+upstreamPackage+" "+upstreamVersion+" (default: $COUNTRIES_UPSTREAM)")
+	upstream := flag.String("upstream", os.Getenv("COUNTRIES_UPSTREAM"), "Git checkout of "+upstreamPackage+" "+upstreamVersion+" at its pinned commit (default: $COUNTRIES_UPSTREAM)")
 	fixtures := flag.String("fixtures", "testdata/conformance", "the shared PHP fixtures, for the timezone and locale tables")
 	check := flag.Bool("check", false, "compare the committed files with what gen would write, and write nothing")
 	flag.Parse()
@@ -96,83 +96,64 @@ func moduleRoot() (string, error) {
 	}
 }
 
-// verifyUpstream checks that the checkout is the pinned release: by its commit when it is a git
-// checkout, and by the first version heading of its changelog otherwise. It returns the commit
-// it verified, or nothing for a checkout without Git metadata.
+// verifyUpstream checks that dir is a Git checkout of the pinned release, at the pinned commit.
+// Only then can the generator read the release's files as Git objects, which no working-tree
+// change and no symlink can alter. It returns the commit it verified.
 func verifyUpstream(dir string) (string, error) {
-	if _, err := os.Stat(filepath.Join(dir, "resources", "data", "longlist.json")); err != nil {
-		return "", fmt.Errorf("%s is not a checkout of %s: no resources/data/longlist.json", dir, upstreamPackage)
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return "", fmt.Errorf("%s is not a Git checkout: the generator reads the upstream's files from the pinned commit's objects", dir)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-		out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
-		if err != nil {
-			return "", fmt.Errorf("git rev-parse HEAD in %s: %w", dir, err)
-		}
-		if commit := strings.TrimSpace(string(out)); commit != upstreamCommit {
-			return "", fmt.Errorf("%s is at commit %s, but the pinned release %s is %s", dir, commit, upstreamVersion, upstreamCommit)
-		}
-		return upstreamCommit, nil
-	}
-	changelog, err := os.ReadFile(filepath.Join(dir, "CHANGELOG.md"))
+	out, err := source{dir: dir}.git("rev-parse", "HEAD")
 	if err != nil {
-		return "", fmt.Errorf("%s has no git metadata and no CHANGELOG.md, so its version can't be checked", dir)
+		return "", fmt.Errorf("git rev-parse HEAD in %s: %w", dir, err)
 	}
-	for _, line := range strings.Split(string(changelog), "\n") {
-		if strings.HasPrefix(line, "## ") {
-			if strings.Contains(line, upstreamVersion) {
-				return "", nil
-			}
-			return "", fmt.Errorf("%s's newest changelog entry is %q, not %s", dir, strings.TrimSpace(line), upstreamVersion)
-		}
+	if commit := strings.TrimSpace(string(out)); commit != upstreamCommit {
+		return "", fmt.Errorf("%s is at commit %s, but the pinned release %s is %s", dir, commit, upstreamVersion, upstreamCommit)
 	}
-	return "", fmt.Errorf("%s's CHANGELOG.md has no version heading", dir)
+	return upstreamCommit, nil
 }
 
 // src is where generate reads the upstream's files.
 var src source
 
-// source reads the upstream's files from the commit that was verified when the checkout has Git
-// metadata, and from the directory otherwise. A working tree can differ from its HEAD, and a
-// symlink in it can lead out of the checkout; a Git object can do neither.
+// source reads the upstream's files from a commit that was verified. Git's replacement objects
+// are disabled for every read, so an object cannot stand in for another.
 type source struct {
 	dir    string
-	commit string // "" reads the directory
+	commit string
 }
 
-// readFile returns the bytes of path.
-func (s source) readFile(path string) ([]byte, error) {
-	if s.commit == "" {
-		return os.ReadFile(path)
-	}
+// git runs Git in the checkout with replacement objects disabled.
+func (s source) git(args ...string) ([]byte, error) {
+	return exec.Command("git", append([]string{"--no-replace-objects", "-C", s.dir}, args...)...).Output()
+}
+
+// name is path inside the checkout, with forward slashes.
+func (s source) name(path string) (string, error) {
 	name, err := filepath.Rel(s.dir, path)
+	return filepath.ToSlash(name), err
+}
+
+// readFile returns the bytes of the file at path in the verified commit.
+func (s source) readFile(path string) ([]byte, error) {
+	name, err := s.name(path)
 	if err != nil {
 		return nil, err
 	}
-	out, err := exec.Command("git", "-C", s.dir, "show", s.commit+":"+filepath.ToSlash(name)).Output()
+	out, err := s.git("show", s.commit+":"+name)
 	if err != nil {
 		return nil, fmt.Errorf("git show %s:%s: %w", s.commit[:12], name, err)
 	}
 	return out, nil
 }
 
-// list returns the names in dir, sorted as Git lists them.
+// list returns the names in dir of the verified commit, in Git's order.
 func (s source) list(dir string) ([]string, error) {
-	if s.commit == "" {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return nil, err
-		}
-		names := make([]string, len(entries))
-		for i, entry := range entries {
-			names[i] = entry.Name()
-		}
-		return names, nil
-	}
-	name, err := filepath.Rel(s.dir, dir)
+	name, err := s.name(dir)
 	if err != nil {
 		return nil, err
 	}
-	out, err := exec.Command("git", "-C", s.dir, "ls-tree", "--name-only", s.commit+":"+filepath.ToSlash(name)).Output()
+	out, err := s.git("ls-tree", "--name-only", s.commit+":"+name)
 	if err != nil {
 		return nil, fmt.Errorf("git ls-tree %s:%s: %w", s.commit[:12], name, err)
 	}
