@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -242,15 +243,21 @@ func object(pairs ...string) *Object {
 	return obj
 }
 
-// A whole float is written without a fraction, as PHP's json_encode writes it, and a literal with a
-// fraction reads back as a float, as PHP's json_decode reads it.
-func TestWholeFloatsFollowPHPsJSON(t *testing.T) {
+// A float is written as PHP's json_encode writes it: a whole one without a fraction, plain decimals
+// from 1e-4 up to below 1e17, and scientific notation beyond, as 1.0e+17. A literal with a fraction
+// reads back as a float, as PHP's json_decode reads it.
+func TestFloatsFollowPHPsJSON(t *testing.T) {
 	for doc, want := range map[string]any{"1.0": 1.0, "1": int64(1), "1.5": 1.5, "20.0": 20.0, "1e2": 100.0} {
 		if v, err := ParseValue([]byte(doc)); err != nil || v != want {
 			t.Errorf("ParseValue(%s) = %#v, %v, want %#v", doc, v, err, want)
 		}
 	}
-	for value, want := range map[float64]string{1.0: "1", 20.0: "20", 1.5: "1.5", 2.5e-7: "2.5e-07"} {
+	for value, want := range map[float64]string{
+		1.0: "1", 20.0: "20", 1.5: "1.5", 1000000.0: "1000000", 1e15: "1000000000000000", 1e16: "10000000000000000",
+		1e17: "1.0e+17", 1e21: "1.0e+21", 1e-4: "0.0001", 1e-5: "1.0e-5", 0.001: "0.001", 2.5e-7: "2.5e-7",
+		3.0e-5: "3.0e-5", math.Copysign(0, -1): "-0", 123456789012345678.0: "1.2345678901234568e+17",
+		-1000000.0: "-1000000", 999999999999999.0: "999999999999999", 123456.789: "123456.789", 1.0e100: "1.0e+100",
+	} {
 		if got, err := Marshal(value); err != nil || string(got) != want {
 			t.Errorf("Marshal(%v) = %s, %v, want %s", value, got, err, want)
 		}
@@ -305,8 +312,9 @@ func TestLargeObjectsStayQuick(t *testing.T) {
 	}
 }
 
-// One FromGo call has one budget: a slice is counted before it is copied, and a json.RawMessage
-// shares the budget with the values around it.
+// One FromGo or Parse call has one budget: a slice's elements are reserved before it is copied, a
+// json.RawMessage shares the budget of values and bytes with the values around it, and a cycle
+// reserves at every level until the budget or the depth is spent.
 func TestFromGoHasOneBudget(t *testing.T) {
 	var huge [MaxNodes + 1]struct{}
 	if _, err := FromGo(huge[:]); !errors.Is(err, ErrTooLarge) {
@@ -318,6 +326,43 @@ func TestFromGoHasOneBudget(t *testing.T) {
 	}
 	if _, err := FromGo([]any{json.RawMessage(half), json.RawMessage(half)}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("two halves in one list: %v, want ErrTooLarge", err)
+	}
+	// Nine megabytes of JSON text fit alone; two do not fit in one call.
+	text := `{"a":"` + strings.Repeat("x", 9<<20) + `"}`
+	if _, err := FromGo(json.RawMessage(text)); err != nil {
+		t.Fatalf("nine megabytes alone: %v", err)
+	}
+	if _, err := FromGo([]any{json.RawMessage(text), json.RawMessage(text)}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("two times nine megabytes in one list: %v, want ErrTooLarge", err)
+	}
+	// A cycle that refers to itself through a wide slice is refused by the budget, not by the depth.
+	cycle := make([]any, MaxNodes/2)
+	cycle[0] = cycle
+	if _, err := FromGo(cycle); !errors.Is(err, ErrTooLarge) && !errors.Is(err, ErrTooDeep) {
+		t.Errorf("a cycle through a wide slice: %v, want ErrTooLarge or ErrTooDeep", err)
+	}
+}
+
+// A key is an integer key when it is the canonical spelling of an integer that fits in 64 bits:
+// such keys are renumbered by array_merge(), where "05" and "-0" stay strings.
+func TestIntKey(t *testing.T) {
+	for key, want := range map[string]bool{"0": true, "20": true, "-2": true, "-0": false, "05": false, "+7": false, "1.5": false, "1e3": false,
+		"9223372036854775807": true, "-9223372036854775808": true, "9223372036854775808": false, "": false, "a": false} {
+		if got := IntKey(key); got != want {
+			t.Errorf("IntKey(%q) = %v, want %v", key, got, want)
+		}
+	}
+}
+
+// An error message names a long value by its start only.
+func TestErrorsClipLongValues(t *testing.T) {
+	long := strings.Repeat("1", 5000) + "x"
+	_, err := ParseValue([]byte(`{"a":` + long + `}`))
+	if err == nil || len(err.Error()) > 80 {
+		t.Errorf("an invalid number of 5000 digits: %v", err)
+	}
+	if got := Clip(long); len(got) != len("…")+24 {
+		t.Errorf("clip keeps %d bytes", len(got))
 	}
 }
 

@@ -4,6 +4,7 @@
 package phpcmp
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -238,76 +239,199 @@ func compareNumberString(n any, s string) int {
 }
 
 func compareStrings(a, b string) int {
-	na, aNum := NumericString(a)
-	nb, bNum := NumericString(b)
-	if aNum && bNum {
-		return compareNumbers(na, nb)
+	x, aNum := parseNumber(a)
+	y, bNum := parseNumber(b)
+	if !aNum || !bNum {
+		return strings.Compare(a, b)
 	}
-	return strings.Compare(a, b)
+	return smartCompare(a, x, b, y)
+}
+
+// smartCompare is PHP's zendi_smart_strcmp(), the order of two numeric strings. The strings are
+// passed along because PHP falls back to comparing them for integers a double cannot tell apart.
+func smartCompare(a string, x number, b string, y number) int {
+	// Two integers that overflowed to the same side lost the digits that differ.
+	if x.oflow != 0 && x.oflow == y.oflow && x.f-y.f == 0 {
+		return strings.Compare(a, b)
+	}
+	if !x.isInt || !y.isInt {
+		switch {
+		case x.isInt:
+			if y.oflow != 0 {
+				return -y.oflow // PHP: an integer past LONG_MAX or LONG_MIN lies beyond every long.
+			}
+			x.f = float64(x.i)
+		case y.isInt:
+			if x.oflow != 0 {
+				return x.oflow
+			}
+			y.f = float64(y.i)
+		case x.f == y.f && !finite(x.f):
+			return strings.Compare(a, b) // PHP: two infinities of one sign compare as strings.
+		}
+		switch d := x.f - y.f; {
+		case d > 0:
+			return 1
+		case d < 0:
+			return -1
+		}
+		return 0
+	}
+	return cmp.Compare(x.i, y.i)
 }
 
 // NumericString parses s as PHP's is_numeric does: optional surrounding whitespace, an optional
 // sign, digits with an optional fraction and an optional exponent. An integer without a fraction
 // or exponent is an int64 when it fits, and everything else a float64.
 func NumericString(s string) (any, bool) {
-	s = strings.Trim(s, " \t\n\r\v\f")
-	i := 0
-	if i < len(s) && (s[i] == '+' || s[i] == '-') {
-		i++
-	}
-	digits := 0
-	for isDigit(s, i) {
-		i++
-		digits++
-	}
-	fraction := false
-	if i < len(s) && s[i] == '.' {
-		fraction = true
-		i++
-		for isDigit(s, i) {
-			i++
-			digits++
-		}
-	}
-	if digits == 0 {
+	n, ok := parseNumber(s)
+	if !ok {
 		return nil, false
 	}
-	exponent := false
-	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
-		exponent = true
-		i++
-		if i < len(s) && (s[i] == '+' || s[i] == '-') {
-			i++
-		}
-		exponentDigits := 0
-		for isDigit(s, i) {
-			i++
-			exponentDigits++
-		}
-		if exponentDigits == 0 {
-			return nil, false
-		}
+	if n.isInt {
+		return n.i, true
 	}
-	if i != len(s) {
-		return nil, false
-	}
-	if !fraction && !exponent {
-		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-			return n, true
-		}
-		// Past PHP_INT_MAX the number is a float, as in PHP.
-	}
-	f, err := strconv.ParseFloat(s, 64)
-	if errors.Is(err, strconv.ErrRange) {
-		return f, true // PHP has no range error for a numeric string: "1e400" is worth INF
-	}
-	if err != nil {
-		return nil, false
-	}
-	return f, true
+	return n.f, true
 }
 
-func isDigit(s string, i int) bool { return i < len(s) && s[i] >= '0' && s[i] <= '9' }
+// number is a numeric string as PHP's _is_numeric_string_ex() reads it.
+type number struct {
+	isInt bool
+	i     int64
+	f     float64
+	oflow int // -1 or 1 when the integer before a fraction or exponent does not fit a long
+}
+
+const longMinDigits = "9223372036854775808"
+
+// parseNumber follows _is_numeric_string_ex() step by step, because where() inherits its quirks:
+// PHP marks the overflow after twenty integer digits, before it reads a fraction or exponent, and
+// its check of a nineteen-digit integer compares the rest of the string too, so LONG_MIN followed
+// by whitespace counts as an overflow.
+func parseNumber(s string) (number, bool) {
+	str := s
+	for len(str) > 0 && isSpace(str[0]) {
+		str = str[1:]
+	}
+	i := 0
+	neg := false
+	if i < len(str) && (str[i] == '-' || str[i] == '+') {
+		neg = str[i] == '-'
+		i++
+	}
+	if i >= len(str) || !isDigit(str[i]) {
+		if i+1 >= len(str) || str[i] != '.' || !isDigit(str[i+1]) {
+			return number{}, false
+		}
+		return parseDouble(str, neg, false)
+	}
+	for i < len(str) && str[i] == '0' {
+		i++
+	}
+	start, end := i, i
+	for end-start < 20 && end < len(str) && isDigit(str[end]) {
+		end++
+	}
+	if end-start == 20 || continuesAsDouble(str, end) {
+		return parseDouble(str, neg, end-start == 20)
+	}
+	// An integer: only whitespace may follow it.
+	for i := end; i < len(str); i++ {
+		if !isSpace(str[i]) {
+			return number{}, false
+		}
+	}
+	if end-start == 19 {
+		// PHP compares the digits and the rest of the string, so whitespace after LONG_MIN reads
+		// as a number past it.
+		cmpDigits := strings.Compare(str[start:], longMinDigits)
+		if !(cmpDigits < 0 || (cmpDigits == 0 && neg)) {
+			return parseDouble(str, neg, true)
+		}
+	}
+	u, _ := strconv.ParseUint(str[start:end], 10, 64)
+	n := number{isInt: true, i: int64(u)}
+	if neg {
+		n.i = -int64(u) // LONG_MIN is 9223372036854775808 negated, as in PHP.
+	}
+	return n, true
+}
+
+// continuesAsDouble reports whether a point, or an exponent with digits, follows the integer
+// digits at s[i:], which makes the value a double.
+func continuesAsDouble(s string, i int) bool {
+	return i < len(s) && (s[i] == '.' || exponentWithDigits(s, i))
+}
+
+// exponentWithDigits reports whether an exponent with digits starts at s[i].
+func exponentWithDigits(s string, i int) bool {
+	if s[i] != 'e' && s[i] != 'E' {
+		return false
+	}
+	if i+1 < len(s) && (s[i+1] == '-' || s[i+1] == '+') {
+		i++
+	}
+	return i+1 < len(s) && isDigit(s[i+1])
+}
+
+// parseDouble reads the double that PHP's zend_strtod() makes of str, and reports false when
+// anything but whitespace follows it. oflow says the integer before the point or exponent did not
+// fit a long.
+func parseDouble(str string, neg, oflow bool) (number, bool) {
+	f, end := strtod(str)
+	for end < len(str) && isSpace(str[end]) {
+		end++
+	}
+	if end != len(str) {
+		return number{}, false
+	}
+	n := number{f: f}
+	if oflow {
+		n.oflow = 1
+		if neg {
+			n.oflow = -1
+		}
+	}
+	return n, true
+}
+
+// strtod is C's strtod() for the numbers PHP's grammar allows: the value, and the length of the
+// prefix it read. The grammar is a subset of Go's, so the only error is the range error, which PHP
+// does not have: "1e400" is INF.
+func strtod(s string) (float64, int) {
+	i := 0
+	if i < len(s) && (s[i] == '-' || s[i] == '+') {
+		i++
+	}
+	for i < len(s) && isDigit(s[i]) {
+		i++
+	}
+	if i < len(s) && s[i] == '.' {
+		i++
+		for i < len(s) && isDigit(s[i]) {
+			i++
+		}
+	}
+	if i < len(s) && exponentWithDigits(s, i) {
+		i++
+		if i < len(s) && (s[i] == '-' || s[i] == '+') {
+			i++
+		}
+		for i < len(s) && isDigit(s[i]) {
+			i++
+		}
+	}
+	f, _ := strconv.ParseFloat(s[:i], 64)
+	return f, i
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'
+}
+
+func finite(f float64) bool { return !math.IsInf(f, 0) && !math.IsNaN(f) }
 
 // NumberString is PHP's (string) conversion of a number: an integer in decimal, a float with the
 // default precision of 14 significant digits.
@@ -325,9 +449,17 @@ func NumberString(n any) string {
 			return "-INF"
 		}
 		s := strconv.FormatFloat(x, 'G', 14, 64)
-		// PHP writes an exponent as 1.0E+25; Go drops the ".0".
-		if i := strings.IndexByte(s, 'E'); i > 0 && !strings.Contains(s[:i], ".") {
-			s = s[:i] + ".0" + s[i:]
+		// PHP writes an exponent as 1.0E+25 and 1.0E-5: Go drops the ".0" and pads a one-digit
+		// exponent to two.
+		if i := strings.IndexByte(s, 'E'); i > 0 {
+			mantissa, exponent := s[:i], s[i+1:]
+			if !strings.Contains(mantissa, ".") {
+				mantissa += ".0"
+			}
+			if digits := strings.Trim(exponent, "+-"); len(digits) == 2 && digits[0] == '0' {
+				exponent = exponent[:1] + digits[1:]
+			}
+			s = mantissa + "E" + exponent
 		}
 		return s
 	}

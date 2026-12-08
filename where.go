@@ -34,12 +34,10 @@ const (
 // arrays: PHP's arrays keep their order.
 //
 // An operator PHP does not know gives ErrInvalidOperator, where PHP silently compares with =; a
-// path past the limits gives ErrInvalidPath; a value that is not JSON data gives ErrInvalidValue.
-// For a path given as segments, or for the whole record with nil, use WherePath.
+// path past the limits, 512 bytes or 32 segments, gives ErrInvalidPath; a value that is not JSON
+// data gives ErrInvalidValue. For a path given as segments, or for the whole record with nil, use
+// WherePath.
 func Where(path string, operator string, value any) ([]Country, error) {
-	if len(path) > maxPathBytes {
-		return nil, fmt.Errorf("%w: %d bytes, at most %d", ErrInvalidPath, len(path), maxPathBytes)
-	}
 	return WherePath(strings.Split(path, "."), operator, value)
 }
 
@@ -49,8 +47,16 @@ func WherePath(segments []string, operator string, value any) ([]Country, error)
 	if len(segments) > maxPathSegments {
 		return nil, fmt.Errorf("%w: %d segments, at most %d", ErrInvalidPath, len(segments), maxPathSegments)
 	}
+	// The limits count the dotted path, so a segment cannot carry what the count leaves open.
+	size := -1
+	for _, segment := range segments {
+		size += len(segment) + 1
+	}
+	if size > maxPathBytes {
+		return nil, fmt.Errorf("%w: %d bytes, at most %d", ErrInvalidPath, size, maxPathBytes)
+	}
 	if !slices.Contains(operators, operator) {
-		return nil, fmt.Errorf("%w: %q", ErrInvalidOperator, operator)
+		return nil, fmt.Errorf("%w: %s", ErrInvalidOperator, strconv.Quote(attr.Clip(operator)))
 	}
 	compare, err := attr.FromGo(value)
 	if err != nil {
@@ -109,9 +115,9 @@ func pluck(array any, segments []string) []any {
 	return results
 }
 
-// collapse is CountryLoader::collapse(), PHP's array_merge over the plucked values that are arrays:
-// later elements with numeric keys are appended, later values with string keys replace earlier
-// ones, and the result is a list unless a string key was merged.
+// collapse is CountryLoader::collapse(), PHP's array_merge over the plucked values that are arrays.
+// pluck() hands it lists, whose integer keys array_merge() numbers again from 0; a key PHP keeps as
+// a string, such as "05", would keep its value's place, and the result is then a map.
 func collapse(lists []any) any {
 	merged := attr.New()
 	list := true
@@ -121,7 +127,8 @@ func collapse(lists []any) any {
 			continue
 		}
 		attr.Each(item, func(key string, value any) bool {
-			if _, err := strconv.Atoi(key); err == nil {
+			// array_merge() numbers the integer keys from 0; "05", "-0" and "+7" stay strings.
+			if attr.IntKey(key) {
 				key = strconv.Itoa(next)
 				next++
 			} else {

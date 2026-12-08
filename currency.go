@@ -18,25 +18,27 @@ import (
 //
 // A currency marshals to the record the data holds, as PHP's getCurrency() returns it. A record of
 // the four ISO 4217 fields with their usual types is written from the fields; any other record the
-// application set is written as it is, and then holds a pointer, so compare currencies by Code.
+// application set, a list or a scalar included, is written as it is, and then holds a pointer, so
+// compare currencies by Code.
 type Currency struct {
 	code        string
 	name        string
 	numeric     int
 	minor       int
 	detailed    bool
-	numericText string       // the numeric code as the data spells it, when that is a zero-padded string
-	record      *attr.Object // a record that is not the four ISO 4217 fields with their usual types
+	numericText string     // the numeric code as the data spells it, when that is a zero-padded string
+	record      *rawRecord // a record that is not the four ISO 4217 fields with their usual types
 }
 
 // Code returns the three-letter ISO 4217 code, such as "EUR": the array key of PHP's currency
 // record, or its iso_4217_code field.
 func (c Currency) Code() string { return c.code }
 
-// String returns the code, or "" for the zero value.
+// String returns the code, or "" for the zero value. Go-only: PHP has no such method.
 func (c Currency) String() string { return c.code }
 
-// IsZero reports whether c is the zero value, which is no currency.
+// IsZero reports whether c is the zero value, which is no currency. Go-only: PHP has no such
+// method.
 func (c Currency) IsZero() bool { return c == Currency{} }
 
 // Name returns the currency's name, such as "Euro": PHP's iso_4217_name.
@@ -56,10 +58,10 @@ func (c Currency) MinorUnit() int { return c.minor }
 // the code alone for a currency of the short list, and the four fields in their usual types.
 func (c Currency) MarshalJSON() ([]byte, error) {
 	switch {
+	case c.record != nil:
+		return attr.Marshal(c.record.value)
 	case c.code == "":
 		return []byte("null"), nil
-	case c.record != nil:
-		return attr.Marshal(c.record)
 	}
 	obj := attr.New()
 	obj.Set("iso_4217_code", c.code)
@@ -75,19 +77,32 @@ func (c Currency) MarshalJSON() ([]byte, error) {
 	return attr.Marshal(obj)
 }
 
-// currencyFrom builds the currency named code from its upstream record. Without a record, or with
-// one that is not an associative array, the currency has the code alone.
+// currencyFrom builds the currency named code from the record the data holds under it. PHP's
+// getCurrency() returns that record: an associative array with the ISO 4217 fields, which the
+// getters read; a list, whose first element names the code; or a scalar, which leaves the code alone.
+// A record of another shape is kept as it is, for the JSON.
 func currencyFrom(code string, details any) Currency {
 	c := Currency{code: code}
-	obj, ok := details.(*attr.Object)
+	read := details
+	if list, ok := details.([]any); ok {
+		c.record = &rawRecord{value: list}
+		if len(list) == 0 {
+			return c
+		}
+		read = list[0]
+	}
+	obj, ok := read.(*attr.Object)
 	if !ok {
 		return c
 	}
-	c.detailed = true
 	// PHP returns the record, whose own code is the one inside it.
 	if s, ok := entryValue(obj, "iso_4217_code").(string); ok && s != "" {
 		c.code = s
 	}
+	if _, ok := details.(*attr.Object); !ok {
+		return c
+	}
+	c.detailed = true
 	c.name = asString(entryValue(obj, "iso_4217_name"))
 	switch n := entryValue(obj, "iso_4217_numeric").(type) {
 	case int64:
@@ -100,7 +115,7 @@ func currencyFrom(code string, details any) Currency {
 		c.minor = int(n)
 	}
 	if !usualRecord(obj) {
-		c.record = obj
+		c.record = &rawRecord{value: obj}
 	}
 	return c
 }

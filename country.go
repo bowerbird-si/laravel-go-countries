@@ -33,10 +33,12 @@ type Country struct {
 	_   [0]func()
 }
 
-// IsZero reports whether c is the zero value and so holds no country.
+// IsZero reports whether c is the zero value and so holds no country. Go-only: PHP has no such
+// method.
 func (c Country) IsZero() bool { return c.rec == nil }
 
-// String returns the common name, or an empty string for the zero value.
+// String returns the common name, or an empty string for the zero value. Go-only: PHP has no such
+// method.
 func (c Country) String() string { return c.Name() }
 
 // Alpha2 returns the ISO 3166-1 alpha-2 code as the data stores it, such as "NL". PHP: getIsoAlpha2().
@@ -146,6 +148,11 @@ func (c Country) Language() string {
 	if v, ok := c.found("languages."); ok && phpcmp.Truthy(v) {
 		return asString(v)
 	}
+	return c.firstLanguage()
+}
+
+// firstLanguage is PHP's current(get('languages', [])) ?: null, the fallback of the lookups by code.
+func (c Country) firstLanguage() string {
 	if v, ok := attr.First(c.array("languages")); ok && phpcmp.Truthy(v) {
 		return asString(v)
 	}
@@ -155,27 +162,30 @@ func (c Country) Language() string {
 // LanguageIn returns the name in English of the official language whose ISO 639-3 code is code,
 // such as "fra". The code is compared without regard to case, and when it is not an official
 // language of the country the first official language is returned, as PHP does. PHP:
-// getLanguage($languageCode). For an exact lookup, use Languages().Get.
+// getLanguage($languageCode), whose fallback is that first language and not the literal key
+// Language() reads. For an exact lookup, use Languages().Get.
 func (c Country) LanguageIn(code string) string {
 	if phpcmp.Truthy(code) {
 		if v, ok := c.found("languages." + codetable.Lower(code)); ok && phpcmp.Truthy(v) {
 			return asString(v)
 		}
 	}
-	return c.Language()
+	return c.firstLanguage()
 }
 
 // Languages returns the official languages by ISO 639-3 code, in the data's order. PHP: getLanguages().
 func (c Country) Languages() Map[string] { return stringMap(c.raw("languages")) }
 
-// Translations returns the country's common and official names by ISO 639-3 code, sorted by code:
-// the upstream translation file, overridden by the native names, overridden by the English names.
-// PHP: getTranslations().
+// Translations returns the country's common and official names by language code, ordered as PHP's
+// ksort() orders the keys: numbers by value, integer keys and numeric strings alike, then the other
+// keys as text. The values are the upstream translation file, overridden by the native names,
+// overridden by the English names. PHP: getTranslations().
 //
-// The merge and the sort follow PHP's array_merge() and ksort() also for native names the
-// application set with integer keys: those are numbered from 0 in order of appearance and sort
-// before the rest. PHP throws a TypeError when name.native holds something that is not an array;
-// the port then gives no translations.
+// The merge follows PHP's array_merge() also for native names the application set with integer
+// keys: those are numbered from 0 in order of appearance and sort before the rest. Keys whose
+// comparison is no consistent order, such as " 10", "!" and 10, keep the port's own order, where
+// PHP's comes from its sort algorithm. PHP throws a TypeError when name.native holds something that
+// is not an array; the port then gives no translations.
 func (c Country) Translations() Map[Translation] {
 	if c.rec == nil {
 		return Map[Translation]{}
@@ -188,9 +198,11 @@ func (c Country) Translations() Map[Translation] {
 		return Map[Translation]{}
 	}
 	merged := &phpArray{}
-	// The file is named after the code in lower case, as PHP names it; a country without one has none.
-	if alpha := c.Alpha2(); alpha != "" {
-		if data, err := translationFiles.Open(codetable.Lower(alpha) + ".json"); err == nil {
+	// The file is named after the code, as PHP names it: the code's own spelling in the fixed
+	// table, never the record's, which an application may have set to anything. A record whose code
+	// is not in the table has no translation file.
+	if i, ok := codetable.CountryIndex(c.Alpha2()); ok {
+		if data, err := translationFiles.Open(codetable.Countries[i] + ".json"); err == nil {
 			if file, err := attr.ParseValue(data); err == nil {
 				merged.merge(file)
 			}
@@ -217,7 +229,8 @@ func (c Country) Translation() Translation { return c.TranslationIn("") }
 // compares the code case-sensitively as well. For an exact lookup, use Translations().Get.
 func (c Country) TranslationIn(lang string) Translation {
 	all := c.Translations()
-	if phpcmp.Truthy(lang) {
+	// PHP indexes the array with the code as given: "0" is the integer key 0, and "" finds nothing.
+	if lang != "" {
 		if t, ok := all.Get(lang); ok && !t.IsZero() {
 			return t
 		}
@@ -249,19 +262,11 @@ func (c Country) currency(code string) Currency {
 	}
 	// current() takes the first element of whatever array the attribute holds. The short list's scalar
 	// throws a TypeError there; here it is the code.
-	switch currencies := c.raw("currency").(type) {
-	case []any:
-		if len(currencies) > 0 && phpcmp.Truthy(currencies[0]) {
-			return currencyFrom("", currencies[0])
-		}
-	case *attr.Object:
-		if key, first := currencies.At(0); currencies.Len() > 0 && phpcmp.Truthy(first) {
-			return currencyFrom(key, first)
-		}
-	case string:
-		if currencies != "" {
-			return currencyFrom(currencies, nil)
-		}
+	if first, ok := attr.First(c.array("currency")); ok && phpcmp.Truthy(first) {
+		return currencyFrom("", first)
+	}
+	if scalar, ok := c.raw("currency").(string); ok && scalar != "" {
+		return currencyFrom(scalar, nil)
 	}
 	return Currency{}
 }
@@ -397,7 +402,13 @@ func (c Country) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON replaces c with the country in data, which must hold the six mandatory attributes
 // as PHP's constructor requires. A JSON null makes c the zero value. On an error c is unchanged.
+//
+// The parser's limit on the document comes first. encoding/json scans the enclosing document before
+// it calls this method, so a limit on a whole request belongs where the request arrives.
 func (c *Country) UnmarshalJSON(data []byte) error {
+	if len(data) > attr.MaxInput {
+		return invalidValue(attr.ErrTooLarge)
+	}
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		*c = Country{}
 		return nil

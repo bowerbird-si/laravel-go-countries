@@ -20,12 +20,15 @@ import (
 )
 
 // Limits bound the work one Parse or FromGo call does, for input that comes from outside this module.
+// The JSON parser is one step of json.Unmarshal, which scans the whole document first: an
+// application that needs a limit on a request's size sets it where the request arrives.
 const (
-	// MaxInput is the largest JSON document Parse accepts.
+	// MaxInput is the most JSON text one Parse or FromGo call reads, nested json.RawMessage
+	// values included.
 	MaxInput = 16 << 20
 	// MaxDepth is the deepest nesting Parse and FromGo accept.
 	MaxDepth = 64
-	// MaxNodes is the most values one Parse or FromGo call creates.
+	// MaxNodes is the most values one Parse or FromGo call creates or reserves.
 	MaxNodes = 1 << 20
 )
 
@@ -287,6 +290,14 @@ func listIndex(key string, length int) (int, bool) {
 	return i, true
 }
 
+// IntKey reports whether PHP stores key as an integer key: the canonical spelling of an integer
+// that fits in 64 bits, which leaves "-0", "05" and "1.5" as strings. array_merge() renumbers
+// integer keys, and ksort() orders them by value.
+func IntKey(key string) bool {
+	i, err := strconv.ParseInt(key, 10, 64)
+	return err == nil && strconv.FormatInt(i, 10) == key
+}
+
 // Parse decodes a JSON object into an ordered tree. Integer literals become int64 and every other
 // number float64, as PHP's json_decode does; a duplicate key keeps its position and takes the last
 // value; an object whose keys are 0 to n-1 in order is a list.
@@ -305,18 +316,35 @@ func Parse(data []byte) (*Object, error) {
 // ParseValue decodes any JSON document into an ordered tree, with the same rules as Parse. The
 // translations of two countries and the divisions of two others are JSON arrays upstream.
 func ParseValue(data []byte) (any, error) {
-	nodes := 0
-	return parseData(data, 0, &nodes)
+	return parseData(data, 0, &budget{})
+}
+
+// budget is what one Parse or FromGo call may spend: values created or reserved, and JSON text read.
+// A json.RawMessage nested in a Go value spends from the same budget.
+type budget struct {
+	nodes int
+	bytes int
+}
+
+// spend reserves n values before they are allocated, so a container whose children do not fit
+// is refused before it is built.
+func (b *budget) spend(n int) error {
+	b.nodes += n
+	if b.nodes > MaxNodes {
+		return ErrTooLarge
+	}
+	return nil
 }
 
 // parseData decodes one JSON document inside a budget that FromGo shares with the values it holds.
-func parseData(data []byte, depth int, nodes *int) (any, error) {
-	if len(data) > MaxInput {
+func parseData(data []byte, depth int, b *budget) (any, error) {
+	if len(data) > MaxInput || b.bytes+len(data) > MaxInput {
 		return nil, ErrTooLarge
 	}
+	b.bytes += len(data)
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	v, err := parseValue(dec, depth, nodes)
+	v, err := parseValue(dec, depth, b)
 	if err != nil {
 		return nil, err
 	}
@@ -329,10 +357,9 @@ func parseData(data []byte, depth int, nodes *int) (any, error) {
 	return v, nil
 }
 
-func parseValue(dec *json.Decoder, depth int, nodes *int) (any, error) {
-	*nodes++
-	if *nodes > MaxNodes {
-		return nil, ErrTooLarge
+func parseValue(dec *json.Decoder, depth int, b *budget) (any, error) {
+	if err := b.spend(1); err != nil {
+		return nil, err
 	}
 	if depth > MaxDepth {
 		return nil, ErrTooDeep
@@ -345,9 +372,9 @@ func parseValue(dec *json.Decoder, depth int, nodes *int) (any, error) {
 	case json.Delim:
 		switch t {
 		case '{':
-			return parseObject(dec, depth, nodes)
+			return parseObject(dec, depth, b)
 		case '[':
-			return parseList(dec, depth, nodes)
+			return parseList(dec, depth, b)
 		}
 		return nil, fmt.Errorf("attr: unexpected %q", t)
 	case json.Number:
@@ -360,7 +387,7 @@ func parseValue(dec *json.Decoder, depth int, nodes *int) (any, error) {
 	return nil, fmt.Errorf("attr: unexpected token %T", tok)
 }
 
-func parseObject(dec *json.Decoder, depth int, nodes *int) (any, error) {
+func parseObject(dec *json.Decoder, depth int, b *budget) (any, error) {
 	obj := New()
 	for dec.More() {
 		keyTok, err := dec.Token()
@@ -371,7 +398,7 @@ func parseObject(dec *json.Decoder, depth int, nodes *int) (any, error) {
 		if !ok {
 			return nil, errors.New("attr: invalid object key")
 		}
-		val, err := parseValue(dec, depth+1, nodes)
+		val, err := parseValue(dec, depth+1, b)
 		if err != nil {
 			return nil, err
 		}
@@ -386,10 +413,10 @@ func parseObject(dec *json.Decoder, depth int, nodes *int) (any, error) {
 	return obj, nil
 }
 
-func parseList(dec *json.Decoder, depth int, nodes *int) (any, error) {
+func parseList(dec *json.Decoder, depth int, b *budget) (any, error) {
 	list := []any{}
 	for dec.More() {
-		val, err := parseValue(dec, depth+1, nodes)
+		val, err := parseValue(dec, depth+1, b)
 		if err != nil {
 			return nil, err
 		}
@@ -410,14 +437,14 @@ func number(literal string) (any, error) {
 	}
 	f, err := strconv.ParseFloat(literal, 64)
 	if err != nil {
-		return nil, fmt.Errorf("attr: invalid number %q", literal)
+		return nil, fmt.Errorf("attr: invalid number %s", Clip(literal))
 	}
 	return f, nil
 }
 
 // Marshal returns v as compact JSON: object keys keep their order, an int64 is written without a
-// fraction, and a float64 with the digits that round-trip, a whole one without a fraction as PHP's
-// json_encode writes it, so it reads back as an int64, as it does in PHP.
+// fraction, and a float64 as PHP's json_encode writes it with its default precision, so a whole
+// one reads back as an int64, as it does in PHP.
 func Marshal(v any) ([]byte, error) { return Append(nil, v) }
 
 // Append writes v as compact JSON to dst.
@@ -435,7 +462,7 @@ func Append(dst []byte, v any) ([]byte, error) {
 		if math.IsNaN(x) || math.IsInf(x, 0) {
 			return nil, fmt.Errorf("%w: %v", ErrUnsupported, x)
 		}
-		return strconv.AppendFloat(dst, x, 'g', -1, 64), nil
+		return appendFloat(dst, x), nil
 	case []any:
 		dst = append(dst, '[')
 		for i, item := range x {
@@ -464,6 +491,67 @@ func Append(dst []byte, v any) ([]byte, error) {
 		return append(dst, '}'), nil
 	}
 	return nil, fmt.Errorf("%w: %T", ErrUnsupported, v)
+}
+
+// appendFloat writes x as PHP's json_encode does with its default precision: the shortest digits
+// that read back as x, in plain decimals from 1e-4 up to below 1e17, and otherwise in scientific
+// notation, as 1.0e+17. A whole number has no fraction in plain decimals, and negative zero
+// keeps its sign.
+func appendFloat(dst []byte, x float64) []byte {
+	shortest := strconv.FormatFloat(x, 'e', -1, 64) // the digits, then e and the exponent
+	e := strings.IndexByte(shortest, 'e')
+	digits := strings.ReplaceAll(shortest[:e], ".", "")
+	exp, _ := strconv.Atoi(shortest[e+1:])
+	if digits[0] == '-' {
+		dst = append(dst, '-')
+		digits = digits[1:]
+	}
+	switch {
+	case exp >= 17 || exp < -4:
+		dst = append(dst, digits[0], '.')
+		if len(digits) == 1 {
+			dst = append(dst, '0')
+		} else {
+			dst = append(dst, digits[1:]...)
+		}
+		dst = append(dst, 'e')
+		if exp < 0 {
+			dst = append(dst, '-')
+			exp = -exp
+		} else {
+			dst = append(dst, '+')
+		}
+		return strconv.AppendInt(dst, int64(exp), 10)
+	case exp >= 0:
+		if whole := exp + 1; whole < len(digits) {
+			dst = append(dst, digits[:whole]...)
+			dst = append(dst, '.')
+			return append(dst, digits[whole:]...)
+		}
+		dst = append(dst, digits...)
+		for range exp + 1 - len(digits) {
+			dst = append(dst, '0')
+		}
+		return dst
+	default:
+		dst = append(dst, '0', '.')
+		for range -exp - 1 {
+			dst = append(dst, '0')
+		}
+		return append(dst, digits...)
+	}
+}
+
+// Clip shortens a text for an error message, so a long value is not repeated in full.
+func Clip(s string) string {
+	n := 0
+	for i := range s {
+		if n == 24 {
+			return s[:i] + "…"
+		}
+		n++
+	}
+	return s
 }
 
 // appendString escapes only what JSON requires, so text stays readable and non-ASCII is not escaped.
@@ -533,16 +621,14 @@ func ToGo(v any) any {
 // it holds, which keeps the order of an object's keys where a Go map cannot. Anything else, a
 // non-finite float, a cycle or a value past the limits, is an error.
 func FromGo(v any) (any, error) {
-	nodes := 0
-	return fromGo(reflect.ValueOf(v), 0, &nodes)
+	return fromGo(reflect.ValueOf(v), 0, &budget{})
 }
 
 var rawMessageType = reflect.TypeOf(json.RawMessage(nil))
 
-func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
-	*nodes++
-	if *nodes > MaxNodes {
-		return nil, ErrTooLarge
+func fromGo(rv reflect.Value, depth int, b *budget) (any, error) {
+	if err := b.spend(1); err != nil {
+		return nil, err
 	}
 	if depth > MaxDepth {
 		return nil, ErrTooDeep
@@ -551,14 +637,14 @@ func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
 		return nil, nil
 	}
 	if rv.Type() == rawMessageType {
-		return parseData(rv.Bytes(), depth, nodes)
+		return parseData(rv.Bytes(), depth, b)
 	}
 	switch rv.Kind() {
 	case reflect.Interface, reflect.Pointer:
 		if rv.IsNil() {
 			return nil, nil
 		}
-		return fromGo(rv.Elem(), depth+1, nodes)
+		return fromGo(rv.Elem(), depth+1, b)
 	case reflect.String:
 		return rv.String(), nil
 	case reflect.Bool:
@@ -581,9 +667,9 @@ func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
 		if rv.IsNil() {
 			return []any{}, nil
 		}
-		return fromGoList(rv, depth, nodes)
+		return fromGoList(rv, depth, b)
 	case reflect.Array:
-		return fromGoList(rv, depth, nodes)
+		return fromGoList(rv, depth, b)
 	case reflect.Map:
 		if rv.Type().Key().Kind() != reflect.String {
 			return nil, fmt.Errorf("%w: map with %s keys", ErrUnsupported, rv.Type().Key())
@@ -591,8 +677,8 @@ func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
 		if rv.IsNil() {
 			return nil, nil
 		}
-		if *nodes+rv.Len() > MaxNodes {
-			return nil, ErrTooLarge
+		if err := b.spend(rv.Len()); err != nil {
+			return nil, err
 		}
 		keys := make([]reflect.Value, rv.Len())
 		for i, key := range rv.MapKeys() {
@@ -601,7 +687,7 @@ func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
 		slices.SortFunc(keys, func(a, b reflect.Value) int { return strings.Compare(a.String(), b.String()) })
 		obj := New()
 		for _, key := range keys {
-			val, err := fromGo(rv.MapIndex(key), depth+1, nodes)
+			val, err := fromGo(rv.MapIndex(key), depth+1, b)
 			if err != nil {
 				return nil, err
 			}
@@ -612,14 +698,14 @@ func fromGo(rv reflect.Value, depth int, nodes *int) (any, error) {
 	return nil, fmt.Errorf("%w: %s", ErrUnsupported, rv.Type())
 }
 
-func fromGoList(rv reflect.Value, depth int, nodes *int) (any, error) {
-	// The count is checked before the list is allocated, so an oversized slice costs no memory.
-	if *nodes+rv.Len() > MaxNodes {
-		return nil, ErrTooLarge
+func fromGoList(rv reflect.Value, depth int, b *budget) (any, error) {
+	// The elements are reserved before the list is allocated, so an oversized slice costs no memory.
+	if err := b.spend(rv.Len()); err != nil {
+		return nil, err
 	}
 	out := make([]any, rv.Len())
 	for i := range out {
-		val, err := fromGo(rv.Index(i), depth+1, nodes)
+		val, err := fromGo(rv.Index(i), depth+1, b)
 		if err != nil {
 			return nil, err
 		}

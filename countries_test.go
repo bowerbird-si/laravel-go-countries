@@ -3,14 +3,19 @@ package countries_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bowerbird-si/laravel-go-countries"
+	"github.com/bowerbird-si/laravel-go-countries/divisions"
+	"github.com/bowerbird-si/laravel-go-countries/flags"
+	"github.com/bowerbird-si/laravel-go-countries/geojson"
 )
 
 // egypt is the country the upstream README documents value by value.
@@ -789,8 +794,8 @@ func TestGettersReadTheShapesTheDataNeverUses(t *testing.T) {
 		t.Errorf("a literal name.native..common key: NativeName %q, NativeNameIn(ara) %q", literal.NativeName(), literal.NativeNameIn("ara"))
 	}
 	language, _ := eg.With("languages.", "LITERAL")
-	if language.Language() != "LITERAL" || language.LanguageIn("ara") != eg.LanguageIn("ara") {
-		t.Errorf("a literal languages. key: Language %q, LanguageIn(ara) %q", language.Language(), language.LanguageIn("ara"))
+	if language.Language() != "LITERAL" || language.LanguageIn("ara") != eg.LanguageIn("ara") || language.LanguageIn("deu") != eg.LanguageIn("deu") {
+		t.Errorf("a literal languages. key: Language %q, LanguageIn(ara) %q, LanguageIn(deu) %q; want the literal, then the first language twice, as PHP falls back", language.Language(), language.LanguageIn("ara"), language.LanguageIn("deu"))
 	}
 	currency, _ := eg.With("currency.", json.RawMessage(`{"iso_4217_code": "XXX"}`))
 	if currency.Currency().Code() != "XXX" {
@@ -798,6 +803,133 @@ func TestGettersReadTheShapesTheDataNeverUses(t *testing.T) {
 	}
 	if c := currency.CurrencyIn("chf"); c.Code() != "EGP" {
 		t.Errorf("CurrencyIn(chf) with a literal currency. key: %q, want the first currency, as PHP falls back", c.Code())
+	}
+}
+
+// PHP's getCurrency() returns the first element of whatever array the attribute holds, and null for
+// an empty one. The JSON is that element as it is, a list included.
+func TestCurrencyOfWhatAnApplicationSet(t *testing.T) {
+	eg := egypt(t)
+	for _, c := range []struct {
+		key, want string
+		value     any
+	}{
+		{"currency", `null`, map[string]any{}},
+		{"currency", `null`, []any{}},
+		{"currency", `{"iso_4217_code":"USD"}`, []any{map[string]any{"iso_4217_code": "USD"}}},
+		{"currency", `{"iso_4217_code":"XOF"}`, json.RawMessage(`{"first": {"iso_4217_code": "XOF"}}`)},
+		{"currency.", `[{"iso_4217_code":"EUR"},{"iso_4217_code":"USD"}]`, json.RawMessage(`[{"iso_4217_code": "EUR"}, {"iso_4217_code": "USD"}]`)},
+		{"currency.", `{"x":1}`, json.RawMessage(`{"x": 1}`)},
+	} {
+		set, err := eg.With(c.key, c.value)
+		if err != nil {
+			t.Fatalf("With(%q): %v", c.key, err)
+		}
+		if b, _ := json.Marshal(set.Currency()); string(b) != c.want {
+			t.Errorf("Currency() with %q = %s, want %s", c.key, b, c.want)
+		}
+	}
+	// Country::get() finds the literal key before it walks the path, so a code the list does not
+	// name falls back to the first currency, as for any unknown code.
+	list, _ := eg.With("currency.", json.RawMessage(`[{"iso_4217_code": "EUR"}, {"iso_4217_code": "USD"}]`))
+	if c := list.CurrencyIn("chf"); c != eg.Currency() || c.Code() != "EGP" {
+		t.Errorf(`CurrencyIn("chf") with a literal currency. list = %q, want Egypt's own first currency, PHP's fallback`, c.Code())
+	}
+	one, _ := eg.With("currency", []any{map[string]any{"iso_4217_code": "USD"}})
+	if keys := one.Currencies().Keys(); !slices.Equal(keys, []string{"0"}) {
+		t.Errorf("the keys of one currency in a list: %v", keys)
+	}
+}
+
+// PHP indexes the translations with the code as given, and ksort() compares the keys as PHP
+// compares values: "0" names the element the merge renumbered, integers exactly, and keys of one
+// value keep their order. The expectations were read off PHP 8.5, on records set as its set()
+// stores them, which the port's With refuses.
+func TestTranslationsOfWhatAnApplicationSet(t *testing.T) {
+	aq, err := countries.Lookup("aq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const languages = ",cym,deu,eng,fin,fra,hrv,ita,jpn,nld,por,rus,spa" // the country's translation file, sorted
+	setNatives := func(t *testing.T, natives string) countries.Country {
+		t.Helper()
+		set, err := countries.SetUnchecked(aq, "name.native", json.RawMessage(natives))
+		if err != nil {
+			t.Fatalf("set(name.native %s): %v", natives, err)
+		}
+		return set
+	}
+	for natives, want := range map[string]string{
+		`{"09007199254740992": {"common": "lower"}, "09007199254740993": {"common": "higher"}, "09007199254740991": {"common": "lowest"}}`: "09007199254740991,09007199254740992,09007199254740993",
+		`{"9": {"common": "nine"}, "10": {"common": "ten"}, "1e1": {"common": "ten e"}}`:                                                   "0,1,1e1",
+		`{"2": {"common": "two int"}, "2e0": {"common": "two float"}, "02": {"common": "padded"}}`:                                         "0,2e0,02",
+	} {
+		if keys := strings.Join(setNatives(t, natives).Translations().Keys(), ","); keys != want+languages {
+			t.Errorf("native keys %s sort as %s, want %s%s", natives, keys, want, languages)
+		}
+	}
+	// "2e0" equals 2 as a number, "1z" is a text next to it and a text next to "10e0", which equals
+	// 2e0: the comparison is circular, and PHP's order is then its own sort's. The port holds the
+	// same names and answers each one the same (countries.country.translations_circular_keys).
+	for natives, names := range map[string]string{
+		`{"2e0": {"common": "two"}, "1z": {"common": "one z"}, "10e0": {"common": "ten"}}`:    "2e0:two,1z:one z,10e0:ten",
+		`{"1z": {"common": "one z"}, "2e0": {"common": "two"}, "10e0": {"common": "ten"}}`:    "2e0:two,1z:one z,10e0:ten",
+		`{" 10": {"common": "spaced ten"}, "!": {"common": "bang"}, "10": {"common": "ten"}}`: " 10:spaced ten,!:bang,0:ten",
+	} {
+		var got []string
+		setNatives(t, natives).Translations().All()(func(key string, translation countries.Translation) bool {
+			if !strings.Contains(languages+",", ","+key+",") {
+				got = append(got, key+":"+translation.Common())
+			}
+			return true
+		})
+		want := strings.Split(names, ",")
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("native keys %s give %v, want %v in any order", natives, got, want)
+		}
+	}
+	zero, _ := countries.SetUnchecked(aq, "name.native", json.RawMessage(`{"0": {"common": "zero", "official": "zero"}}`))
+	if zero.TranslationIn("0").Common() != "zero" || zero.Translation().Common() != "zero" {
+		t.Errorf(`TranslationIn("0") = %q, Translation() = %q; want "zero" twice`, zero.TranslationIn("0").Common(), zero.Translation().Common())
+	}
+	empty, _ := countries.SetUnchecked(aq, "name.native", json.RawMessage(`{"fra": {"common": "", "official": ""}}`))
+	if b, _ := json.Marshal(empty.TranslationIn("fra")); string(b) != `{"common":"","official":""}` {
+		t.Errorf(`TranslationIn("fra") for a record of two empty names = %s, want the record itself`, b)
+	}
+	if b, _ := json.Marshal(empty.TranslationIn("zzz")); string(b) != `{"common":"Antarctica","official":"Antarctica"}` {
+		t.Errorf(`TranslationIn("zzz") = %s, want the first language, PHP's fallback`, b)
+	}
+}
+
+// The maps the getters return are built in time proportional to the record. An application may set
+// an attribute of any width, and each of its keys must cost as much as the first.
+func TestWideAttributesStayFast(t *testing.T) {
+	eg := egypt(t)
+	const width = 1 << 16
+	values := map[string]any{}
+	for i := range width {
+		values[fmt.Sprintf("k%06d", i)] = map[string]any{"common": "name", "official": "name"}
+	}
+	narrow := eg.Translations().Len()
+	start := time.Now()
+	wide, err := countries.SetUnchecked(eg, "name.native", values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wide, err = wide.With("languages", values); err != nil {
+		t.Fatal(err)
+	}
+	// Every native name is a language, next to the country's translation file.
+	if got := wide.Translations().Len(); got < width || got > width+narrow {
+		t.Errorf("Translations() holds %d languages, want %d plus some of the %d it had", got, width, narrow)
+	}
+	if got := wide.Languages().Len(); got != width {
+		t.Errorf("Languages() holds %d languages, want %d", got, width)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("two attributes of %d keys took %s: the maps are built by scanning the keys added so far", width, elapsed)
 	}
 }
 
@@ -821,6 +953,55 @@ func TestRecordsPHPCannotBuildAreRefused(t *testing.T) {
 	}
 }
 
+// PHP builds a file path from the code it is given, so a code such as "../translations/eg" reads
+// another file, and "../../../../../composer" the application's composer.json. The port looks
+// every code up in its fixed tables first and names no file from input: such a code is not found,
+// everywhere.
+func TestTraversalInputsAreNotFound(t *testing.T) {
+	for _, code := range []string{
+		"../translations/eg", "../../../../../../composer", "../../composer.json", "..", ".", "/", "eg/..",
+		"eg.json", "longlist", "shortlist", "data/longlist", "EG/../../../etc/passwd", "e\x00g", "%2e%2e%2feg",
+		`..\eg`, "e/../eg", "translations/eg", "/eg", "eg/", "eg/../..", "./eg", "eg.", ".eg", "e.g", "EG ", " EG",
+	} {
+		if countries.Valid(code) {
+			t.Errorf("Valid(%q)", code)
+		}
+		if c, err := countries.Lookup(code); !errors.Is(err, countries.ErrInvalidCountry) || !c.IsZero() {
+			t.Errorf("Lookup(%q) = %q, %v; want ErrInvalidCountry and the zero value", code, c.Alpha2(), err)
+		}
+		if _, err := countries.LookupCurrency(code); !errors.Is(err, countries.ErrInvalidCurrency) {
+			t.Errorf("LookupCurrency(%q): %v, want ErrInvalidCurrency", code, err)
+		}
+		for name, load := range map[string]func(string) error{
+			"flags.SVG":        func(code string) error { _, err := flags.SVG(code); return err },
+			"geojson.Lookup":   func(code string) error { _, err := geojson.Lookup(code); return err },
+			"divisions.Lookup": func(code string) error { _, err := divisions.Lookup(code); return err },
+		} {
+			if err := load(code); !errors.Is(err, countries.ErrInvalidCountry) {
+				t.Errorf("%s(%q): %v, want ErrInvalidCountry", name, code, err)
+			}
+		}
+	}
+	// A record an application built itself finds its translation file by its code. PHP reads the
+	// file that path names; the port reads the code's own file, and none for a code it does not
+	// hold, which leaves the record's own native names and the English names.
+	eg := egypt(t)
+	for code, want := range map[string][]string{
+		"../../../../../../composer": {"ara", "eng"},
+		"longlist":                   {"ara", "eng"},
+		"eg/../longlist":             {"ara", "eng"},
+		"EG":                         eg.Translations().Keys(),
+	} {
+		set, err := eg.With("iso_3166_1_alpha2", code)
+		if err != nil {
+			t.Fatalf("With the code %q: %v", code, err)
+		}
+		if keys := set.Translations().Keys(); !slices.Equal(keys, want) {
+			t.Errorf("a record with the code %q has the translations %v, want %v", code, keys, want)
+		}
+	}
+}
+
 // Where reads a JSON object whose keys are 0 to n-1 as the list PHP's json_decode makes of it, and
 // it reports a path past its limits instead of comparing it.
 func TestWhereReadsJSONAsPHPDecodesIt(t *testing.T) {
@@ -833,5 +1014,14 @@ func TestWhereReadsJSONAsPHPDecodesIt(t *testing.T) {
 	}
 	if _, err := countries.Where(strings.TrimSuffix(strings.Repeat("a.", 33), "."), "=", 1); !errors.Is(err, countries.ErrInvalidPath) {
 		t.Errorf("a path of 33 segments: %v, want ErrInvalidPath", err)
+	}
+	// The limits count the dotted path, whichever of Where and WherePath receives it, and an error
+	// does not repeat a long operator in full.
+	if _, err := countries.WherePath([]string{strings.Repeat("a", 300), strings.Repeat("b", 300)}, "=", 1); !errors.Is(err, countries.ErrInvalidPath) {
+		t.Errorf("a path of two segments of 300 bytes: %v, want ErrInvalidPath", err)
+	}
+	_, err = countries.Where("capital", strings.Repeat("L", 100), 1)
+	if !errors.Is(err, countries.ErrInvalidOperator) || len(err.Error()) > 70 {
+		t.Errorf("an operator of 100 bytes: %v, want a clipped ErrInvalidOperator", err)
 	}
 }

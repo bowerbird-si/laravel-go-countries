@@ -8,9 +8,19 @@ import (
 	"unicode"
 )
 
+// A code is two or three ASCII letters. PHP's case conversion may spell a letter with more bytes
+// than its own, three at most, so nothing longer can be a code: it is refused before it is folded.
+const (
+	maxCountryCodeBytes  = 6
+	maxCurrencyCodeBytes = 9
+)
+
 // CountryIndex returns the position of code in Countries, after PHP's mb_strtolower. The second
 // result is false for anything that is not a code in the table.
 func CountryIndex(code string) (int, bool) {
+	if len(code) > maxCountryCodeBytes {
+		return 0, false
+	}
 	i, ok := slices.BinarySearch(Countries[:], Lower(code))
 	return i, ok
 }
@@ -18,6 +28,9 @@ func CountryIndex(code string) (int, bool) {
 // CurrencyIndex returns the position of code in Currencies, after PHP's mb_strtoupper. The second
 // result is false for anything that is not a code in the table.
 func CurrencyIndex(code string) (int, bool) {
+	if len(code) > maxCurrencyCodeBytes {
+		return 0, false
+	}
 	i, ok := slices.BinarySearch(Currencies[:], Upper(code))
 	return i, ok
 }

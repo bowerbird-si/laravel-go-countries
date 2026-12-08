@@ -42,6 +42,11 @@ func TestMatchFollowsPHP8(t *testing.T) {
 		{int64(1), "01", "==", true}, {int64(1), "1e2", "==", false}, {int64(100), "1e2", "==", true}, {int64(26), "0x1A", "==", false},
 		{int64(818), 818.0, "==", true}, {int64(818), 818.0, "===", false},
 		{818.0, "818", "===", false}, {818.0, "818.0", "==", true},
+		// A float against a text compares as text, after PHP's (string) conversion of the float, which
+		// writes a one-digit exponent without a leading zero.
+		{1e-5, "1.0E-1x", ">", true}, {1e-5, "1.0E-1x", "<", false}, {1e21, "1.0E+21x", "<", true},
+		{1e21, "1.0E+21x", "==", false}, {1e21, "1.0E+2x", "<", true}, {1e-5, "1.0E-05", "==", true},
+		{1e-5, "1.0E-05", "<", false},
 		// strings against strings
 		{"1", "01", "==", true}, {"1", "1.0", "==", true}, {"abc", "0", "==", false}, {"10", "9", "==", false},
 		{"10", "9", "<", false}, {"10", "9", ">", true}, {"abc", "abd", "<", true}, {"", "abc", "<", true},
@@ -97,7 +102,10 @@ func TestNumberString(t *testing.T) {
 	for _, c := range []struct {
 		n    any
 		want string
-	}{{int64(818), "818"}, {2.02, "2.02"}, {0.1 + 0.2, "0.3"}, {1e20, "1.0E+20"}, {31.0, "31"}} {
+	}{{int64(818), "818"}, {2.02, "2.02"}, {0.1 + 0.2, "0.3"}, {1e20, "1.0E+20"}, {31.0, "31"},
+		{1e-5, "1.0E-5"}, {-1e-5, "-1.0E-5"}, {1.5e-7, "1.5E-7"}, {1e-10, "1.0E-10"}, {0.0001, "0.0001"},
+		{1e13, "10000000000000"}, {1e14, "1.0E+14"}, {1e21, "1.0E+21"}, {1e100, "1.0E+100"},
+		{123456789012345678.0, "1.2345678901235E+17"}} {
 		if got := NumberString(c.n); got != c.want {
 			t.Errorf("NumberString(%v) = %q, PHP: %q", c.n, got, c.want)
 		}
