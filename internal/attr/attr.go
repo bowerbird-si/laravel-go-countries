@@ -327,18 +327,19 @@ type budget struct {
 }
 
 // spend reserves n values before they are allocated, so a container whose children do not fit
-// is refused before it is built.
+// is refused before it is built. The room left is measured first: a count that would overflow the
+// integer is refused as well.
 func (b *budget) spend(n int) error {
-	b.nodes += n
-	if b.nodes > MaxNodes {
+	if n > MaxNodes-b.nodes {
 		return ErrTooLarge
 	}
+	b.nodes += n
 	return nil
 }
 
 // parseData decodes one JSON document inside a budget that FromGo shares with the values it holds.
 func parseData(data []byte, depth int, b *budget) (any, error) {
-	if len(data) > MaxInput || b.bytes+len(data) > MaxInput {
+	if len(data) > MaxInput-b.bytes {
 		return nil, ErrTooLarge
 	}
 	b.bytes += len(data)
@@ -684,6 +685,20 @@ func fromGo(rv reflect.Value, depth int, b *budget) (any, error) {
 		for i, key := range rv.MapKeys() {
 			keys[i] = key
 		}
+		// A Go map has no order. When its keys are the integers 0 to n-1, it is a list, as PHP's
+		// json_decode makes of the same JSON, in numeric order; any other map keeps its keys in text
+		// order.
+		if positions, ok := listOf(keys); ok {
+			list := make([]any, len(keys))
+			for i, key := range keys {
+				val, err := fromGo(rv.MapIndex(key), depth+1, b)
+				if err != nil {
+					return nil, err
+				}
+				list[positions[i]] = val
+			}
+			return list, nil
+		}
 		slices.SortFunc(keys, func(a, b reflect.Value) int { return strings.Compare(a.String(), b.String()) })
 		obj := New()
 		for _, key := range keys {
@@ -696,6 +711,22 @@ func fromGo(rv reflect.Value, depth int, b *budget) (any, error) {
 		return obj, nil
 	}
 	return nil, fmt.Errorf("%w: %s", ErrUnsupported, rv.Type())
+}
+
+// listOf gives the position of every key when the keys are exactly the integers 0 to n-1, each in
+// its canonical spelling.
+func listOf(keys []reflect.Value) ([]int, bool) {
+	positions := make([]int, len(keys))
+	seen := make([]bool, len(keys))
+	for i, key := range keys {
+		position, ok := listIndex(key.String(), len(keys))
+		if !ok || seen[position] {
+			return nil, false
+		}
+		seen[position] = true
+		positions[i] = position
+	}
+	return positions, true
 }
 
 func fromGoList(rv reflect.Value, depth int, b *budget) (any, error) {

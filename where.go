@@ -29,15 +29,20 @@ const (
 //
 //	PHP's two-argument where('capital', 'Cairo') is Where("capital", "=", "Cairo").
 //
-// The value is any JSON-compatible Go value. A map is compared with its keys in sorted order and
-// a json.RawMessage with the order of its object, which matters to === and to < and > on whole
-// arrays: PHP's arrays keep their order.
+// The value is any JSON-compatible Go value. A map whose keys are the integers 0 to n-1 is a list,
+// as PHP's json_decode makes of the same JSON; any other map is compared with its keys in sorted
+// order, and a json.RawMessage with the order of its object, which matters to === and to < and >
+// on whole arrays: PHP's arrays keep their order. A JSON number beyond the range of a double is
+// ErrInvalidValue, where PHP's json_decode gives INF.
 //
 // An operator PHP does not know gives ErrInvalidOperator, where PHP silently compares with =; a
-// path past the limits, 512 bytes or 32 segments, gives ErrInvalidPath; a value that is not JSON
-// data gives ErrInvalidValue. For a path given as segments, or for the whole record with nil, use
-// WherePath.
+// path past the limits, 512 bytes or 32 segments, gives ErrInvalidPath before it is split; a
+// value that is not JSON data gives ErrInvalidValue. For a path given as segments, or for the
+// whole record with nil, use WherePath.
 func Where(path string, operator string, value any) ([]Country, error) {
+	if len(path) > maxPathBytes {
+		return nil, fmt.Errorf("%w: %d bytes, at most %d", ErrInvalidPath, len(path), maxPathBytes)
+	}
 	return WherePath(strings.Split(path, "."), operator, value)
 }
 
@@ -47,13 +52,13 @@ func WherePath(segments []string, operator string, value any) ([]Country, error)
 	if len(segments) > maxPathSegments {
 		return nil, fmt.Errorf("%w: %d segments, at most %d", ErrInvalidPath, len(segments), maxPathSegments)
 	}
-	// The limits count the dotted path, so a segment cannot carry what the count leaves open.
+	// The limits count the dotted path, so a segment cannot carry what the count leaves open. The
+	// count stops at the first segment past the limit.
 	size := -1
 	for _, segment := range segments {
-		size += len(segment) + 1
-	}
-	if size > maxPathBytes {
-		return nil, fmt.Errorf("%w: %d bytes, at most %d", ErrInvalidPath, size, maxPathBytes)
+		if size += len(segment) + 1; size > maxPathBytes {
+			return nil, fmt.Errorf("%w: more than %d bytes", ErrInvalidPath, maxPathBytes)
+		}
 	}
 	if !slices.Contains(operators, operator) {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidOperator, strconv.Quote(attr.Clip(operator)))
@@ -115,35 +120,18 @@ func pluck(array any, segments []string) []any {
 	return results
 }
 
-// collapse is CountryLoader::collapse(), PHP's array_merge over the plucked values that are arrays.
-// pluck() hands it lists, whose integer keys array_merge() numbers again from 0; a key PHP keeps as
-// a string, such as "05", would keep its value's place, and the result is then a map.
+// collapse is CountryLoader::collapse() for what pluck() hands it: PHP's array_merge over lists,
+// which joins them. A value that is not an array is skipped, as there.
 func collapse(lists []any) any {
-	merged := attr.New()
-	list := true
-	next := 0
+	values := []any{}
 	for _, item := range lists {
 		if !attr.IsArray(item) {
 			continue
 		}
-		attr.Each(item, func(key string, value any) bool {
-			// array_merge() numbers the integer keys from 0; "05", "-0" and "+7" stay strings.
-			if attr.IntKey(key) {
-				key = strconv.Itoa(next)
-				next++
-			} else {
-				list = false
-			}
-			merged.Set(key, value)
+		attr.Each(item, func(_ string, value any) bool {
+			values = append(values, value)
 			return true
 		})
-	}
-	if !list {
-		return merged
-	}
-	values := make([]any, merged.Len())
-	for i := range values {
-		_, values[i] = merged.At(i)
 	}
 	return values
 }

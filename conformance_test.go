@@ -311,8 +311,14 @@ func getterExpect(t *testing.T, name string, res *attr.Object, c countries.Count
 // that class alone, so another error is not accepted as one of them.
 func phpThrewTypeError(t *testing.T, id string, result *attr.Object) {
 	t.Helper()
-	if class := fixtures.Get(result, "error"); class != "TypeError" {
-		t.Fatalf("PHP threw %s from %s (%s); the diverged rows answer for a TypeError only", class, id, fixtures.Get(result, "message"))
+	phpThrewClass(t, id, result, "TypeError")
+}
+
+// phpThrewClass fails the test unless PHP recorded an error of the class.
+func phpThrewClass(t *testing.T, id string, result *attr.Object, class string) {
+	t.Helper()
+	if got := fixtures.Get(result, "error"); got != class {
+		t.Fatalf("PHP threw %s from %s (%s); the diverged rows answer for a %s only", got, id, fixtures.Get(result, "message"), class)
 	}
 }
 
@@ -564,12 +570,17 @@ func listTree(values []string) any {
 	return list
 }
 
-// longlistCurrencies checks Currencies() and LookupCurrency against PHP's detailed currency list.
+// longlistCurrencies checks Currencies() and LookupCurrency against PHP's detailed currency list:
+// the JSON as PHP returns it, keys in their order, and each getter's answer by itself.
 func longlistCurrencies(t *testing.T, php *attr.Object) {
 	t.Helper()
 	all := countries.Currencies()
 	if len(all) != php.Len() {
 		t.Errorf("Currencies has %d entries, PHP %d", len(all), php.Len())
+	}
+	listed := map[string]countries.Currency{}
+	for _, currency := range all {
+		listed[currency.Code()] = currency
 	}
 	attr.Each(php, func(code string, details any) bool {
 		currency, err := countries.LookupCurrency(code)
@@ -578,7 +589,10 @@ func longlistCurrencies(t *testing.T, php *attr.Object) {
 			return true
 		}
 		fixtures.Equal(t, fixtures.JSON(t, currency), details, "currency "+code)
-		// The JSON is written from the record; the getters answer PHP's four fields, each by itself.
+		got, _ := attr.Marshal(fixtures.JSON(t, currency))
+		if php, _ := attr.Marshal(details); !bytes.Equal(got, php) {
+			t.Errorf("LookupCurrency(%s) JSON = %s, PHP %s", code, got, php)
+		}
 		record := fixtures.Object(t, details)
 		numeric := 0 // PHP's data spells the numeric code as an integer here, and as a zero-padded text elsewhere
 		switch n := fixtures.Get(record, "iso_4217_numeric").(type) {
@@ -590,6 +604,10 @@ func longlistCurrencies(t *testing.T, php *attr.Object) {
 		minor, _ := fixtures.Get(record, "iso_4217_minor_unit").(int64)
 		if currency.Code() != code || currency.Name() != text(fixtures.Get(record, "iso_4217_name")) || currency.Numeric() != numeric || currency.MinorUnit() != int(minor) {
 			t.Errorf("LookupCurrency(%s) gives %q %d %q %d; PHP %s", code, currency.Code(), currency.Numeric(), currency.Name(), currency.MinorUnit(), fixtures.Show(details))
+		}
+		// Currencies() holds that same value: a Currency compares by all it holds.
+		if listed[code] != currency {
+			t.Errorf("Currencies() holds another %s than LookupCurrency: %q %q %d %d", code, listed[code].Code(), listed[code].Name(), listed[code].Numeric(), listed[code].MinorUnit())
 		}
 		return true
 	})
@@ -901,10 +919,12 @@ func TestConformanceCountryByCode(t *testing.T) {
 			phpThrew := fixtures.Get(result, "ok") != true
 			switch {
 			case phpThrew && id == "country-currency-shortlist-shape":
+				phpThrewTypeError(t, id, result)
 				// PHP throws for the short list's scalar (countries.loader.countries_shortlist_hydrated);
 				// the port gives the currency by its code.
 				fixtures.Equal(t, got, fixtures.Tree(t, []byte(`{"iso_4217_code":"EGP"}`)), id)
 			case phpThrew && id == "country-calling-code-shortlist-shape":
+				phpThrewTypeError(t, id, result)
 				// PHP throws for the short list's scalar (countries.loader.countries_shortlist_hydrated);
 				// the port gives the code, and none for Antarctica.
 				fixtures.Equal(t, got, fixtures.Tree(t, []byte(`["20",""]`)), id)
@@ -992,6 +1012,11 @@ func TestConformanceCountryTranslations(t *testing.T) {
 				t.Fatal(err)
 			}
 			fixtures.Equal(t, fixtures.JSON(t, country.Translations()), fixtures.Get(c, "all"), "Translations")
+			// attr.Equal ignores an object's key order, and ksort() is about that order.
+			got, _ := attr.Marshal(fixtures.JSON(t, country.Translations()))
+			if php, _ := attr.Marshal(fixtures.Get(c, "all")); !bytes.Equal(got, php) {
+				t.Errorf("Translations = %s, PHP %s", got, php)
+			}
 			for key, call := range map[string]func() countries.Translation{
 				"eng":     func() countries.Translation { return country.TranslationIn("eng") },
 				"ENG":     func() countries.Translation { return country.TranslationIn("ENG") },
@@ -1138,7 +1163,9 @@ func TestConformanceCountryRuntimeLists(t *testing.T) {
 					fixtures.Equal(t, fixtures.JSON(t, list.got()), fixtures.Get(result, "value"), list.name)
 					continue
 				}
-				// PHP rejects a code that is not two letters long; the port gives an empty list.
+				// PHP rejects a code that is not two letters long with a ValueError; the port gives
+				// an empty list.
+				phpThrewClass(t, list.name, result, "ValueError")
 				if got := list.got(); got == nil || len(got) != 0 {
 					t.Errorf("%s for %q = %#v; PHP throws %v", list.name, code, got, fixtures.Get(result, "error"))
 				}

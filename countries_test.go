@@ -579,7 +579,7 @@ func TestCurrencies(t *testing.T) {
 	if countries.Currencies()[0].Code() != codes[0] {
 		t.Error("Currencies returned its own slice")
 	}
-	if b, _ := json.Marshal(eur); string(b) != `{"iso_4217_code":"EUR","iso_4217_name":"Euro","iso_4217_numeric":978,"iso_4217_minor_unit":2}` {
+	if b, _ := json.Marshal(eur); string(b) != `{"iso_4217_code":"EUR","iso_4217_numeric":978,"iso_4217_name":"Euro","iso_4217_minor_unit":2}` {
 		t.Errorf("currency JSON = %s", b)
 	}
 	if b, _ := json.Marshal(countries.Currency{}); string(b) != "null" {
@@ -711,7 +711,7 @@ func TestCurrencyKeepsTheRecord(t *testing.T) {
 	if aud.Code() != "AUD" || aud.Numeric() != 36 || aud.Name() != "Australian dollar" || aud.MinorUnit() != 2 {
 		t.Errorf("AUD: %q %v %q %v", aud.Code(), aud.Numeric(), aud.Name(), aud.MinorUnit())
 	}
-	if b, _ := json.Marshal(aud); string(b) != `{"iso_4217_code":"AUD","iso_4217_name":"Australian dollar","iso_4217_numeric":"036","iso_4217_minor_unit":2}` {
+	if b, _ := json.Marshal(aud); string(b) != `{"iso_4217_code":"AUD","iso_4217_numeric":"036","iso_4217_name":"Australian dollar","iso_4217_minor_unit":2}` {
 		t.Errorf("AUD JSON = %s", b)
 	}
 	eg := egypt(t)
@@ -797,9 +797,13 @@ func TestGettersReadTheShapesTheDataNeverUses(t *testing.T) {
 	if language.Language() != "LITERAL" || language.LanguageIn("ara") != eg.LanguageIn("ara") || language.LanguageIn("deu") != eg.LanguageIn("deu") {
 		t.Errorf("a literal languages. key: Language %q, LanguageIn(ara) %q, LanguageIn(deu) %q; want the literal, then the first language twice, as PHP falls back", language.Language(), language.LanguageIn("ara"), language.LanguageIn("deu"))
 	}
+	// A code PHP reads as false leaves the path with an empty segment, so the literal is found.
+	if empty, zero := language.LanguageIn(""), language.LanguageIn("0"); empty != "LITERAL" || zero != "LITERAL" {
+		t.Errorf("LanguageIn(\"\") = %q, LanguageIn(\"0\") = %q beside a literal languages. key; want the literal twice, as PHP finds it", empty, zero)
+	}
 	currency, _ := eg.With("currency.", json.RawMessage(`{"iso_4217_code": "XXX"}`))
-	if currency.Currency().Code() != "XXX" {
-		t.Errorf("a literal currency. key: %q", currency.Currency().Code())
+	if currency.Currency().Code() != "XXX" || currency.CurrencyIn("0").Code() != "XXX" {
+		t.Errorf("a literal currency. key: %q, and for the code \"0\": %q", currency.Currency().Code(), currency.CurrencyIn("0").Code())
 	}
 	if c := currency.CurrencyIn("chf"); c.Code() != "EGP" {
 		t.Errorf("CurrencyIn(chf) with a literal currency. key: %q, want the first currency, as PHP falls back", c.Code())
@@ -838,6 +842,39 @@ func TestCurrencyOfWhatAnApplicationSet(t *testing.T) {
 	one, _ := eg.With("currency", []any{map[string]any{"iso_4217_code": "USD"}})
 	if keys := one.Currencies().Keys(); !slices.Equal(keys, []string{"0"}) {
 		t.Errorf("the keys of one currency in a list: %v", keys)
+	}
+
+	// The record's own code is the code, an empty one too: PHP returns the record as it is.
+	blank, _ := eg.With("currency.XXX", json.RawMessage(`{"iso_4217_code": "", "iso_4217_name": "Nothing", "iso_4217_numeric": 0, "iso_4217_minor_unit": 2}`))
+	if c := blank.CurrencyIn("XXX"); c.Code() != "" || c.Name() != "Nothing" || c.Numeric() != 0 || c.MinorUnit() != 2 {
+		t.Errorf("a record whose own code is empty: %q %q %d %d; want \"\", Nothing, 0, 2", c.Code(), c.Name(), c.Numeric(), c.MinorUnit())
+	}
+	if b, _ := json.Marshal(blank.CurrencyIn("xxx")); string(b) != `{"iso_4217_code":"","iso_4217_name":"Nothing","iso_4217_numeric":0,"iso_4217_minor_unit":2}` {
+		t.Errorf("a record whose own code is empty: JSON %s", b)
+	}
+	empty, _ := eg.With("currency.", json.RawMessage(`{"iso_4217_code": ""}`))
+	for code, want := range map[string]string{"": `{"iso_4217_code":""}`, "0": `{"iso_4217_code":""}`, "zzz": `{"iso_4217_code":"EGP","iso_4217_numeric":818,"iso_4217_name":"Egyptian Pound","iso_4217_minor_unit":2}`} {
+		if b, _ := json.Marshal(empty.CurrencyIn(code)); string(b) != want {
+			t.Errorf("CurrencyIn(%q) beside a literal currency. key with an empty code: %s, want %s", code, b, want)
+		}
+	}
+
+	// The four usual fields are written where the record has them, and two reads of one currency
+	// are one value.
+	shuffled, _ := eg.With("currency.USD", json.RawMessage(`{"iso_4217_name": "Dollar", "iso_4217_minor_unit": 2, "iso_4217_code": "USD", "iso_4217_numeric": 840}`))
+	if b, _ := json.Marshal(shuffled.CurrencyIn("usd")); string(b) != `{"iso_4217_name":"Dollar","iso_4217_minor_unit":2,"iso_4217_code":"USD","iso_4217_numeric":840}` {
+		t.Errorf("a record the application set in another order: JSON %s", b)
+	}
+	first, _ := countries.LookupCurrency("EUR")
+	second, _ := countries.LookupCurrency("EUR")
+	var listed countries.Currency
+	for _, c := range countries.Currencies() {
+		if c.Code() == "EUR" {
+			listed = c
+		}
+	}
+	if first != second || first != listed {
+		t.Errorf("the reads of EUR differ: %q, %q and the list's %q", first.Code(), second.Code(), listed.Code())
 	}
 }
 
@@ -1002,12 +1039,22 @@ func TestTraversalInputsAreNotFound(t *testing.T) {
 	}
 }
 
-// Where reads a JSON object whose keys are 0 to n-1 as the list PHP's json_decode makes of it, and
-// it reports a path past its limits instead of comparing it.
+// Where reads a JSON object whose keys are 0 to n-1, and a Go map with the same keys, as the list
+// PHP's json_decode makes of it; it refuses a path past its limits before it splits it, a number
+// beyond a double, and a value that is not JSON data.
 func TestWhereReadsJSONAsPHPDecodesIt(t *testing.T) {
 	got, err := countries.Where("dialling.calling_code", "===", json.RawMessage(`{"0":"20"}`))
 	if err != nil || len(got) != 1 || got[0].Alpha2() != "EG" {
 		t.Errorf(`Where === {"0":"20"}: %d countries %v, %v; want Egypt`, len(got), got, err)
+	}
+	if got, err := countries.Where("dialling.calling_code", "===", map[string]any{"0": "20"}); err != nil || len(got) != 1 || got[0].Alpha2() != "EG" {
+		t.Errorf(`Where === map{"0": "20"}: %d countries %v, %v; want Egypt`, len(got), got, err)
+	}
+	if got, err := countries.Where("dialling.calling_code", "===", map[string]any{"00": "20"}); err != nil || len(got) != 0 {
+		t.Errorf(`Where === map{"00": "20"}: %d countries %v, %v; want none: "00" is not the key 0`, len(got), got, err)
+	}
+	if _, err := countries.Where("geo.area", ">", json.RawMessage(`1e309`)); !errors.Is(err, countries.ErrInvalidValue) {
+		t.Errorf("a number beyond a double: %v, want ErrInvalidValue", err)
 	}
 	if _, err := countries.Where(strings.Repeat("a", 513), "=", 1); !errors.Is(err, countries.ErrInvalidPath) {
 		t.Errorf("a 513-byte path: %v, want ErrInvalidPath", err)
@@ -1023,5 +1070,24 @@ func TestWhereReadsJSONAsPHPDecodesIt(t *testing.T) {
 	_, err = countries.Where("capital", strings.Repeat("L", 100), 1)
 	if !errors.Is(err, countries.ErrInvalidOperator) || len(err.Error()) > 70 {
 		t.Errorf("an operator of 100 bytes: %v, want a clipped ErrInvalidOperator", err)
+	}
+	// A path past the limit is refused before it is split: one megabyte costs a handful of values.
+	long := strings.Repeat("a.", 1<<19)
+	if allocs := testing.AllocsPerRun(10, func() {
+		_, _ = countries.Where(long, "=", 1)
+	}); allocs > 8 {
+		t.Errorf("Where with a path of one megabyte allocates %v values per call, want a handful", allocs)
+	}
+}
+
+// A direct call of UnmarshalJSON follows JSON's grammar for the null it accepts: the four blanks
+// JSON allows, and not the wider set Go's TrimSpace takes.
+func TestUnmarshalJSONAcceptsJSONBlanksAlone(t *testing.T) {
+	var c countries.Country
+	if err := c.UnmarshalJSON([]byte("\tnull\r\n")); err != nil || !c.IsZero() {
+		t.Errorf("UnmarshalJSON of a null between JSON blanks: %v, zero %v", err, c.IsZero())
+	}
+	if err := c.UnmarshalJSON([]byte("\x0bnull")); err == nil || !errors.Is(err, countries.ErrInvalidValue) {
+		t.Errorf("UnmarshalJSON of a null behind a vertical tab: %v, want ErrInvalidValue, as encoding/json rejects it", err)
 	}
 }

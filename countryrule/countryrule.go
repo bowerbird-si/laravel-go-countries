@@ -76,10 +76,12 @@ func validCurrency(code string) bool {
 	return err == nil
 }
 
-// check is PHP's rule: a string of exactly length characters whose code, case-folded, is known.
+// check is PHP's rule: a string of exactly length characters whose code, case-folded, is known. A
+// code of that many letters is at most three bytes a letter, so a longer text is refused before
+// its characters are counted.
 func check(field validation.Field, length int, known func(string) bool, message, defaultMessage, name string) error {
 	if value := reflect.ValueOf(field.Value); value.IsValid() && value.Kind() == reflect.String {
-		if text := value.String(); utf8.RuneCountInString(text) == length && known(text) {
+		if text := value.String(); len(text) <= 3*length && utf8.RuneCountInString(text) == length && known(text) {
 			return nil
 		}
 	}

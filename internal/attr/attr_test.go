@@ -341,6 +341,47 @@ func TestFromGoHasOneBudget(t *testing.T) {
 	if _, err := FromGo(cycle); !errors.Is(err, ErrTooLarge) && !errors.Is(err, ErrTooDeep) {
 		t.Errorf("a cycle through a wide slice: %v, want ErrTooLarge or ErrTooDeep", err)
 	}
+	// A slice of empty structs has no backing store, so its length alone can be past any allocation.
+	// The budget measures the room left before it counts, and refuses it.
+	if _, err := FromGo(make([]struct{}, 1<<48)); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a slice of 2^48 empty structs: %v, want ErrTooLarge", err)
+	}
+	spent := &budget{nodes: MaxNodes}
+	if spent.spend(int(^uint(0)>>1)) != ErrTooLarge || spent.spend(1) != ErrTooLarge || spent.spend(0) != nil {
+		t.Error("a spent budget must refuse any count but zero")
+	}
+}
+
+// A Go map has no order. When its keys are the integers 0 to n-1, FromGo makes the list that PHP's
+// json_decode makes of the same JSON; any other map is an associative array in text order, and an
+// empty map is an empty list.
+func TestFromGoMakesListsOfIntegerKeys(t *testing.T) {
+	numbered := map[string]any{"10": "k", "2": "c", "0": "a", "1": "b", "3": "d", "4": "e", "5": "f", "6": "g", "7": "h", "8": "i", "9": "j"}
+	got, err := FromGo(numbered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := Marshal(got); string(b) != `["a","b","c","d","e","f","g","h","i","j","k"]` {
+		t.Errorf("a map keyed 0 to 10 = %s, want a list in numeric order", b)
+	}
+	for name, want := range map[string]*Object{
+		`{"1":"b","x":"c","0":"a"}`: object("0", "a", "1", "b", "x", "c"),
+		`{"1":"b"}`:                 object("1", "b"),
+	} {
+		var value map[string]any
+		if err := json.Unmarshal([]byte(name), &value); err != nil {
+			t.Fatal(err)
+		}
+		got, err := FromGo(value)
+		if err != nil || !Equal(got, want) {
+			b, _ := Marshal(got)
+			t.Errorf("the map %s = %s, %v; want an object in text order", name, b, err)
+		}
+	}
+	got, _ = FromGo(map[string]any{})
+	if list, ok := got.([]any); !ok || list == nil || len(list) != 0 {
+		t.Errorf("an empty map = %#v, want an empty list", got)
+	}
 }
 
 // A key is an integer key when it is the canonical spelling of an integer that fits in 64 bits:

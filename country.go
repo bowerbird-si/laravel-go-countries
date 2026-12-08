@@ -1,7 +1,6 @@
 package countries
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -161,14 +160,19 @@ func (c Country) firstLanguage() string {
 
 // LanguageIn returns the name in English of the official language whose ISO 639-3 code is code,
 // such as "fra". The code is compared without regard to case, and when it is not an official
-// language of the country the first official language is returned, as PHP does. PHP:
-// getLanguage($languageCode), whose fallback is that first language and not the literal key
-// Language() reads. For an exact lookup, use Languages().Get.
+// language of the country the first official language is returned, as PHP does. A code PHP reads
+// as false, "" or "0", leaves the path "languages.", so the literal key Language() reads is found
+// first, as it is there. PHP: getLanguage($languageCode), whose fallback is that first language.
+// For an exact lookup, use Languages().Get.
 func (c Country) LanguageIn(code string) string {
+	// PHP: get("languages.{$languageCode}") ?: current(get('languages', [])) ?: null, with the code
+	// in lower case or, when PHP reads it as false, empty.
+	path := "languages."
 	if phpcmp.Truthy(code) {
-		if v, ok := c.found("languages." + codetable.Lower(code)); ok && phpcmp.Truthy(v) {
-			return asString(v)
-		}
+		path += codetable.Lower(code)
+	}
+	if v, ok := c.found(path); ok && phpcmp.Truthy(v) {
+		return asString(v)
 	}
 	return c.firstLanguage()
 }
@@ -286,7 +290,7 @@ func (c Country) Currencies() Map[Currency] {
 		})
 	case string:
 		if v != "" {
-			m.set(v, Currency{code: v})
+			m.set(v, currencyFrom(v, nil))
 		}
 	}
 	return m
@@ -392,7 +396,7 @@ func (c Country) Attributes() map[string]any {
 }
 
 // MarshalJSON writes the attributes as a JSON object whose keys keep the upstream order. The zero
-// value writes null.
+// value writes null. Go-only: encoding/json calls it.
 func (c Country) MarshalJSON() ([]byte, error) {
 	if c.rec == nil {
 		return []byte("null"), nil
@@ -402,6 +406,7 @@ func (c Country) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON replaces c with the country in data, which must hold the six mandatory attributes
 // as PHP's constructor requires. A JSON null makes c the zero value. On an error c is unchanged.
+// Go-only: encoding/json calls it.
 //
 // The parser's limit on the document comes first. encoding/json scans the enclosing document before
 // it calls this method, so a limit on a whole request belongs where the request arrives.
@@ -409,7 +414,7 @@ func (c *Country) UnmarshalJSON(data []byte) error {
 	if len(data) > attr.MaxInput {
 		return invalidValue(attr.ErrTooLarge)
 	}
-	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+	if string(jsonBlanks(data)) == "null" {
 		*c = Country{}
 		return nil
 	}
@@ -424,6 +429,20 @@ func (c *Country) UnmarshalJSON(data []byte) error {
 	*c = Country{rec: r}
 	return nil
 }
+
+// jsonBlanks returns data without the four blanks JSON allows around a value. Go's TrimSpace would
+// take a vertical tab or a form feed too, which encoding/json rejects before it gets here.
+func jsonBlanks(data []byte) []byte {
+	for len(data) > 0 && isJSONBlank(data[0]) {
+		data = data[1:]
+	}
+	for len(data) > 0 && isJSONBlank(data[len(data)-1]) {
+		data = data[:len(data)-1]
+	}
+	return data
+}
+
+func isJSONBlank(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
 
 // validate is the check PHP's constructor makes: the six mandatory getters must each return
 // something empty() is false for, that is not null, false, 0, "", "0" or an empty array. The port

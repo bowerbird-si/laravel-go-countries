@@ -16,18 +16,20 @@ import (
 // A currency from a full record has every field. One from the short list, where the upstream keeps
 // only the code, has the code alone, and the other getters return zero values.
 //
-// A currency marshals to the record the data holds, as PHP's getCurrency() returns it. A record of
-// the four ISO 4217 fields with their usual types is written from the fields; any other record the
-// application set, a list or a scalar included, is written as it is, and then holds a pointer, so
-// compare currencies by Code.
+// A currency marshals to the record the data holds, as PHP's getCurrency() returns it: the four ISO
+// 4217 fields in their order, with their numbers as they are spelled. A record of another shape that
+// the application set is written as it is, and then holds a pointer, so compare such currencies by
+// Code.
 type Currency struct {
+	present     bool // a record or a code was read; the zero value has none
 	code        string
 	name        string
 	numeric     int
 	minor       int
-	detailed    bool
+	detailed    bool       // the four ISO 4217 fields were read
+	order       [4]uint8   // where each of them stands in the record: code, numeric, name, minor unit
 	numericText string     // the numeric code as the data spells it, when that is a zero-padded string
-	record      *rawRecord // a record that is not the four ISO 4217 fields with their usual types
+	record      *rawRecord // an array that is not the four ISO 4217 fields with their usual types
 }
 
 // Code returns the three-letter ISO 4217 code, such as "EUR": the array key of PHP's currency
@@ -54,35 +56,44 @@ func (c Currency) Numeric() int { return c.numeric }
 // iso_4217_minor_unit.
 func (c Currency) MinorUnit() int { return c.minor }
 
+// The four ISO 4217 fields, in the order the struct keeps them.
+var currencyFields = [4]string{"iso_4217_code", "iso_4217_numeric", "iso_4217_name", "iso_4217_minor_unit"}
+
 // MarshalJSON writes the record the data holds, under the upstream's names: null for the zero value,
-// the code alone for a currency of the short list, and the four fields in their usual types.
+// the code alone for a currency of the short list, and the four fields where the record has them, an
+// empty code included. Go-only: encoding/json calls it.
 func (c Currency) MarshalJSON() ([]byte, error) {
 	switch {
+	case !c.present:
+		return []byte("null"), nil
 	case c.record != nil:
 		return attr.Marshal(c.record.value)
-	case c.code == "":
-		return []byte("null"), nil
+	}
+	values := [4]any{c.code, int64(c.numeric), c.name, int64(c.minor)}
+	if c.numericText != "" {
+		values[1] = c.numericText
 	}
 	obj := attr.New()
-	obj.Set("iso_4217_code", c.code)
-	if c.detailed {
-		obj.Set("iso_4217_name", c.name)
-		if c.numericText != "" {
-			obj.Set("iso_4217_numeric", c.numericText)
-		} else {
-			obj.Set("iso_4217_numeric", int64(c.numeric))
+	if !c.detailed {
+		obj.Set(currencyFields[0], values[0])
+		return attr.Marshal(obj)
+	}
+	for position := range uint8(4) {
+		for field, value := range values {
+			if c.order[field] == position {
+				obj.Set(currencyFields[field], value)
+			}
 		}
-		obj.Set("iso_4217_minor_unit", int64(c.minor))
 	}
 	return attr.Marshal(obj)
 }
 
 // currencyFrom builds the currency named code from the record the data holds under it. PHP's
 // getCurrency() returns that record: an associative array with the ISO 4217 fields, which the
-// getters read; a list, whose first element names the code; or a scalar, which leaves the code alone.
+// getters read; a list, whose first element is read for them; or a scalar, which is the code alone.
 // A record of another shape is kept as it is, for the JSON.
 func currencyFrom(code string, details any) Currency {
-	c := Currency{code: code}
+	c := Currency{present: true, code: code}
 	read := details
 	if list, ok := details.([]any); ok {
 		c.record = &rawRecord{value: list}
@@ -95,14 +106,13 @@ func currencyFrom(code string, details any) Currency {
 	if !ok {
 		return c
 	}
-	// PHP returns the record, whose own code is the one inside it.
-	if s, ok := entryValue(obj, "iso_4217_code").(string); ok && s != "" {
+	// The record's own code is the code, an empty one included.
+	if s, ok := entryValue(obj, "iso_4217_code").(string); ok {
 		c.code = s
 	}
 	if _, ok := details.(*attr.Object); !ok {
 		return c
 	}
-	c.detailed = true
 	c.name = asString(entryValue(obj, "iso_4217_name"))
 	switch n := entryValue(obj, "iso_4217_numeric").(type) {
 	case int64:
@@ -114,28 +124,51 @@ func currencyFrom(code string, details any) Currency {
 	if n, ok := entryValue(obj, "iso_4217_minor_unit").(int64); ok {
 		c.minor = int(n)
 	}
-	if !usualRecord(obj) {
+	if order, usual := usualRecord(obj); usual {
+		c.detailed, c.order = true, order
+	} else {
 		c.record = &rawRecord{value: obj}
 	}
 	return c
 }
 
 // usualRecord reports whether a currency record holds exactly the four ISO 4217 fields with their
-// usual types: a string code, a string name, an integer minor unit and an integer numeric code, or
-// a zero-padded three-digit string for the three currencies the upstream writes that way.
-func usualRecord(obj *attr.Object) bool {
-	if obj.Len() != 4 {
-		return false
+// usual types, and where each of them stands.
+func usualRecord(obj *attr.Object) ([4]uint8, bool) {
+	var order [4]uint8
+	if obj.Len() != len(order) {
+		return order, false
 	}
-	_, codeIsString := entryValue(obj, "iso_4217_code").(string)
-	_, nameIsString := entryValue(obj, "iso_4217_name").(string)
-	_, minorIsInt := entryValue(obj, "iso_4217_minor_unit").(int64)
-	_, numericIsInt := entryValue(obj, "iso_4217_numeric").(int64)
-	padded := false
-	if text, ok := entryValue(obj, "iso_4217_numeric").(string); ok {
-		padded = len(text) == 3 && text[0] == '0' && text[1] >= '0' && text[1] <= '9' && text[2] >= '0' && text[2] <= '9'
+	var seen uint8
+	for i := range uint8(len(order)) {
+		key, value := obj.At(int(i))
+		field := slices.Index(currencyFields[:], key)
+		if field < 0 || !usualValue(field, value) {
+			return order, false
+		}
+		order[field] = i
+		seen |= 1 << field
 	}
-	return codeIsString && nameIsString && minorIsInt && (numericIsInt || padded)
+	return order, seen == 1<<len(order)-1
+}
+
+// usualValue reports whether value has the type the upstream writes for an ISO 4217 field: a text
+// for the code and the name, an integer for the minor unit, and an integer or a zero-padded
+// three-digit text for the numeric code.
+func usualValue(field int, value any) bool {
+	switch field {
+	case 0, 2:
+		_, ok := value.(string)
+		return ok
+	case 3:
+		_, ok := value.(int64)
+		return ok
+	}
+	if _, ok := value.(int64); ok {
+		return true
+	}
+	text, ok := value.(string)
+	return ok && len(text) == 3 && text[0] == '0' && text[1] >= '0' && text[1] <= '9' && text[2] >= '0' && text[2] <= '9'
 }
 
 var (
