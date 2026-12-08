@@ -3,7 +3,6 @@ package countries_test
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -11,12 +10,24 @@ import (
 	"github.com/bowerbird-si/laravel-go-countries/divisions"
 	"github.com/bowerbird-si/laravel-go-countries/flags"
 	"github.com/bowerbird-si/laravel-go-countries/geojson"
+	"github.com/bowerbird-si/laravel-go-countries/internal/attr"
 )
 
 // The fuzz targets feed arbitrary input to everything an application may pass to the package from
 // outside. They must never panic and must keep their word: a country that was built marshals back, a
-// lookup that succeeds is valid, and Where returns only countries it holds. The seed corpora are in
-// testdata/fuzz/<target>.
+// lookup that succeeds is valid, and Where returns exactly the countries whose record satisfies the
+// comparison. The seed corpora are in testdata/fuzz/<target>.
+
+// recordSeeds are JSON documents around the constructor's checks.
+var recordSeeds = [][]byte{
+	[]byte(`{}`), []byte(`null`), []byte(`[]`), []byte(`{"capital":1}`),
+	[]byte(`{"name":{"common":"A","official":"B","native":{"eng":{"common":"A","official":"B"}}},"iso_3166_1_alpha2":"ZZ","iso_3166_1_alpha3":"ZZZ"}`),
+	[]byte(`{"name":{"common":"A","official":"B","native":{"eng":{"common":"A","official":"B"}}},"iso_3166_1_alpha2":123,"iso_3166_1_alpha3":"ZZZ"}`),
+	[]byte(`{"currency":[{"iso_4217_code":"USD"}],"calling_code":{"a":"1"},"languages.":"x"}`),
+	[]byte(`{"currency":{},"currency.":[],"languages.":"x","name.native.0.common":"flat"}`),
+	[]byte(`{"a":` + strings.Repeat("[", 40) + strings.Repeat("]", 40) + `}`),
+	[]byte(`{"a":"` + strings.Repeat("x", 70000) + `"}`),
+}
 
 // FuzzUnmarshalJSON feeds arbitrary bytes to Country's JSON decoder.
 func FuzzUnmarshalJSON(f *testing.F) {
@@ -28,13 +39,8 @@ func FuzzUnmarshalJSON(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	for _, seed := range [][]byte{
-		record, []byte(`{}`), []byte(`null`), []byte(`[]`), []byte(`{"capital":1}`),
-		[]byte(`{"name":{"common":"A","official":"B","native":{"eng":{"common":"A","official":"B"}}},"iso_3166_1_alpha2":"ZZ","iso_3166_1_alpha3":"ZZZ"}`),
-		[]byte(`{"name":{"common":"A","official":"B","native":{"eng":{"common":"A","official":"B"}}},"iso_3166_1_alpha2":123,"iso_3166_1_alpha3":"ZZZ"}`),
-		[]byte(`{"currency":[{"iso_4217_code":"USD"}],"calling_code":{"a":"1"},"languages.":"x"}`),
-		[]byte(`{"a":` + strings.Repeat("[", 40) + strings.Repeat("]", 40) + `}`),
-	} {
+	f.Add(record)
+	for _, seed := range recordSeeds {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -47,27 +53,89 @@ func FuzzUnmarshalJSON(f *testing.F) {
 			}
 			return
 		}
-		c.Name()
-		c.Currency()
-		c.Extra().VATRates()
-		out, err := json.Marshal(c)
-		if err != nil {
-			t.Fatalf("a country that was built does not marshal: %v", err)
-		}
+		exercise(t, c)
 		var back countries.Country
-		if err := json.Unmarshal(out, &back); err != nil {
+		if err := json.Unmarshal(mustJSON(t, c), &back); err != nil {
 			t.Fatalf("a country's own JSON does not decode again: %v", err)
 		}
 	})
 }
 
+// FuzzRecord feeds arbitrary JSON to New and With as Go values, the way an application that decoded
+// the JSON itself passes them.
+func FuzzRecord(f *testing.F) {
+	for _, seed := range recordSeeds {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		value, err := attr.ParseValue(data)
+		if err != nil {
+			return // not JSON data the package can hold
+		}
+		attrs, ok := attr.ToGo(value).(map[string]any)
+		if !ok {
+			return
+		}
+		c, err := countries.New(attrs)
+		if err != nil {
+			if !errors.Is(err, countries.ErrMissingAttributes) && !errors.Is(err, countries.ErrInvalidValue) {
+				t.Fatalf("New gave an error of another kind: %v", err)
+			}
+		} else {
+			exercise(t, c)
+		}
+		eg, _ := countries.Lookup("eg")
+		for key, value := range attrs {
+			set, err := eg.With(key, value)
+			if err != nil {
+				if !errors.Is(err, countries.ErrMissingAttributes) && !errors.Is(err, countries.ErrInvalidValue) {
+					t.Fatalf("With(%q) gave an error of another kind: %v", key, err)
+				}
+				continue
+			}
+			exercise(t, set)
+		}
+	})
+}
+
+// exercise reads every getter of a country that was built, and marshals it.
+func exercise(t *testing.T, c countries.Country) {
+	t.Helper()
+	c.Name()
+	c.Currency()
+	c.Extra().VATRates()
+	c.Languages()
+	c.Currencies()
+	c.NativeNames()
+	c.Translations()
+	c.Dialling()
+	if _, err := json.Marshal(c); err != nil {
+		t.Fatalf("a country that was built does not marshal: %v", err)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// whereSeeds are a path with "|" between its segments, an operator and a JSON value.
+var whereSeeds = [][3]string{
+	{"capital", "=", `"Cairo"`}, {"geo|*", "===", `null`}, {"currency|*|iso_4217_code", "=", `["EGP"]`},
+	{"", "=", "1"}, {"geo", "LIKE", "{}"}, {"dialling|calling_code", "===", `{"0":"20"}`},
+	{"currency|*|*", "=", "1"}, {"geo|area", ">", `[1]`},
+	// A path past the byte limit in one segment and spread over many, and an operator past the clip.
+	{strings.Repeat("a", 600), "=", "1"}, {"capital", strings.Repeat("L", 100), "1"},
+	{"a|b|c|d|e|f|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u|v|w|x|y|z|aa|bb|cc|dd|ee", "=", "1"},
+}
+
 // FuzzWhere feeds arbitrary paths, operators and JSON values to Where.
 func FuzzWhere(f *testing.F) {
-	for _, seed := range [][3]string{
-		{"capital", "=", `"Cairo"`}, {"geo.*", "===", `null`}, {"currency.*.iso_4217_code", "=", `["EGP"]`},
-		{"", "=", "1"}, {"geo", "LIKE", "{}"}, {"dialling.calling_code", "===", `{"0":"20"}`},
-		{"currency.*.*", "=", "1"}, {"geo.area", ">", `[1]`},
-	} {
+	for _, seed := range whereSeeds {
 		f.Add(seed[0], seed[1], []byte(seed[2]))
 	}
 	f.Fuzz(func(t *testing.T, path, operator string, value []byte) {
@@ -78,15 +146,50 @@ func FuzzWhere(f *testing.F) {
 			}
 			return
 		}
-		if !slices.IsSortedFunc(found, func(a, b countries.Country) int { return strings.Compare(a.Alpha2(), b.Alpha2()) }) {
-			t.Error("Where did not keep the order of the long list")
-		}
-		for _, c := range found {
-			if c.IsZero() {
-				t.Fatal("Where returned the zero country")
-			}
-		}
+		checkWhere(t, found, strings.Split(path, "."), operator, value)
 	})
+}
+
+// FuzzWherePath feeds the same input to WherePath, with "|" between the segments so that a segment
+// may hold a dot, a star or nothing.
+func FuzzWherePath(f *testing.F) {
+	for _, seed := range whereSeeds {
+		f.Add(seed[0], seed[1], []byte(seed[2]))
+	}
+	f.Fuzz(func(t *testing.T, joined, operator string, value []byte) {
+		segments := strings.Split(joined, "|")
+		found, err := countries.WherePath(segments, operator, json.RawMessage(value))
+		if err != nil {
+			if !errors.Is(err, countries.ErrInvalidOperator) && !errors.Is(err, countries.ErrInvalidPath) && !errors.Is(err, countries.ErrInvalidValue) {
+				t.Fatalf("an error of another kind: %v", err)
+			}
+			return
+		}
+		checkWhere(t, found, segments, operator, value)
+	})
+}
+
+// checkWhere holds Where to its word: it returns the countries of the long list whose record
+// satisfies the comparison, in the list's order, and no others.
+func checkWhere(t *testing.T, found []countries.Country, segments []string, operator string, value []byte) {
+	t.Helper()
+	next := 0
+	for _, c := range countries.All() {
+		matches, err := countries.WhereMatch(countries.WhereGet(c, segments), json.RawMessage(value), operator)
+		if err != nil {
+			t.Fatalf("the comparison failed for a value Where accepted: %v", err)
+		}
+		if !matches {
+			continue
+		}
+		if next == len(found) || found[next].Alpha2() != c.Alpha2() {
+			t.Fatalf("Where(%q %s …) skipped %q, whose record satisfies the comparison", strings.Join(segments, "."), operator, c.Alpha2())
+		}
+		next++
+	}
+	if next != len(found) {
+		t.Fatalf("Where(%q %s …) returned %d countries, %d of which satisfy the comparison", strings.Join(segments, "."), operator, len(found), next)
+	}
 }
 
 // FuzzLookup feeds arbitrary codes to the lookups: a code that finds a country is a valid code and
