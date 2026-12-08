@@ -3,6 +3,7 @@ package countries_test
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -200,59 +201,86 @@ func checkWhere(t *testing.T, found []countries.Country, segments []string, oper
 	}
 }
 
+// jsonNumberGrammar is JSON's number grammar, written for this file alone: the package reads a
+// json.Number by its own state machine, and FuzzNumber holds the two to each other.
+var jsonNumberGrammar = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
+
+// jsonNumberOracle is what the package is to read from a json.Number: nothing for a literal outside
+// JSON's grammar or beyond the range of a double, an int64 for an integer literal and a float64
+// otherwise, as PHP's json_decode tells them apart.
+func jsonNumberOracle(literal string) (any, bool) {
+	if !jsonNumberGrammar.MatchString(literal) {
+		return nil, false
+	}
+	if !strings.ContainsAny(literal, ".eE") {
+		if i, err := strconv.ParseInt(literal, 10, 64); err == nil {
+			return i, true
+		}
+	}
+	f, err := strconv.ParseFloat(literal, 64)
+	if err != nil {
+		return nil, false
+	}
+	return f, true
+}
+
+// checkNumber fails when an entry point's answer to a json.Number is not the oracle's: a literal
+// that is no number accepted, one refused, or an error of another kind than ErrInvalidValue.
+func checkNumber(t *testing.T, entry, literal string, err error, valid bool) {
+	t.Helper()
+	switch {
+	case !valid && err == nil:
+		t.Fatalf("%s accepted json.Number(%q), which is no JSON number in the range of a double", entry, literal)
+	case valid && err != nil:
+		t.Fatalf("%s refused json.Number(%q): %v", entry, literal, err)
+	case err != nil && !errors.Is(err, countries.ErrInvalidValue):
+		t.Fatalf("%s gave an error of another kind for json.Number(%q): %v", entry, literal, err)
+	}
+}
+
 // FuzzNumber feeds arbitrary text as a json.Number, the Go value an application's own decoder may
-// hand over, to With, New and Where. Only JSON's number grammar is accepted, and a record built
-// with one marshals.
+// hand over, to With, New and Where. Each accepts exactly the literals an oracle written for this
+// file accepts, JSON's grammar within the range of a double, and keeps the number the oracle reads.
+// A record built with one marshals.
 func FuzzNumber(f *testing.F) {
-	for _, seed := range []string{"1", "-0", "1002450", "1.5", "1e5", "1E+5", "+1", "01", "1_000", "0x1p0", "NaN", "Inf", "1e309", "", "1.", ".5", "1e"} {
+	for _, seed := range []string{
+		"0", "1", "-0", "1002450", "1.5", "1e5", "1E+5", "1e-5", "0.0", "1e309", "1e-400", "9007199254740993",
+		"9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809",
+		"+1", "01", "1_000", "0x1p0", "NaN", "Inf", "-Infinity", "", "1.", ".5", "1e", "1e+", "--1", "-",
+		" 1", "1 ", "1\n", "0\n", "1.5e", "1002450.0", "1.00245e6",
+	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, literal string) {
 		if len(literal) > 1<<16 {
 			return // the seed space is the grammar, not the length
 		}
+		want, valid := jsonNumberOracle(literal)
 		number := json.Number(literal)
 		eg, _ := countries.Lookup("eg")
 		set, err := eg.With("geo.area", number)
-		if err != nil {
-			if !errors.Is(err, countries.ErrInvalidValue) {
-				t.Fatalf("With(json.Number(%q)) gave an error of another kind: %v", literal, err)
-			}
-		} else if _, err := json.Marshal(set); err != nil {
-			t.Fatalf("a country set with json.Number(%q) does not marshal: %v", literal, err)
-		}
+		checkNumber(t, "With", literal, err, valid)
 		attrs := eg.Attributes()
 		attrs["geo.area"] = number
-		if _, err := countries.New(attrs); err != nil && !errors.Is(err, countries.ErrInvalidValue) {
-			t.Fatalf("New with json.Number(%q) gave an error of another kind: %v", literal, err)
-		}
+		_, err = countries.New(attrs)
+		checkNumber(t, "New", literal, err, valid)
 		found, err := countries.Where("geo.area", "===", number)
-		if err != nil {
-			if !errors.Is(err, countries.ErrInvalidValue) {
-				t.Fatalf("Where with json.Number(%q) gave an error of another kind: %v", literal, err)
-			}
+		checkNumber(t, "Where", literal, err, valid)
+		if !valid {
 			return
 		}
-		// Every country found holds that number, read as the decoder reads the literal.
-		var expected any
-		if !strings.ContainsAny(literal, ".eE") {
-			if i, err := strconv.ParseInt(literal, 10, 64); err == nil {
-				expected = i
-			}
+		if v, _ := set.Get("geo.area"); v != want {
+			t.Fatalf("With kept json.Number(%q) as %T %v, want %T %v", literal, v, v, want, want)
 		}
-		if expected == nil {
-			f, err := strconv.ParseFloat(literal, 64)
-			if err != nil {
-				t.Fatalf("Where accepted json.Number(%q), which is not a number", literal)
-			}
-			expected = f
+		if _, err := json.Marshal(set); err != nil {
+			t.Fatalf("a country set with json.Number(%q) does not marshal: %v", literal, err)
 		}
 		for _, c := range found {
-			if v, _ := c.Get("geo.area"); v != expected {
+			if v, _ := c.Get("geo.area"); v != want {
 				t.Fatalf("Where === json.Number(%q) matched %s, whose area is %#v", literal, c.Alpha2(), v)
 			}
 		}
-		if expected == any(int64(1002450)) && (len(found) != 1 || found[0].Alpha2() != "EG") {
+		if want == any(int64(1002450)) && (len(found) != 1 || found[0].Alpha2() != "EG") {
 			t.Fatalf("Where === json.Number(%q) found %d countries, want Egypt", literal, len(found))
 		}
 	})
