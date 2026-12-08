@@ -840,8 +840,8 @@ tests = ["countryrule/countryrule_test.go::TestRulesInAForm", "countryrule/larav
 id = "countries.country.getters_on_reshaped_attributes"
 upstream = "The list and map getters, such as getTlds() and getBorders(), on an attribute that set() gave another shape"
 status = "diverged"
-reason = "PHP's `?array` getters return whatever array the attribute holds. The port's are typed: a list getter such as TLDs gives no domains for a map, and a string getter gives an empty string for a scalar, where PHP throws a TypeError. The map getters keep a list as it is, keyed by its index. The shipped data always has the declared shape, so this shows only after With."
-tests = ["conformance_test.go::TestConformanceCountryByCode", "testdata/conformance/country.json#country-tld-on-a-map"]
+reason = "PHP's `?array` getters return whatever array the attribute holds, and its untyped getters (`getIsoAlpha2()`, `getIsoAlpha3()`, `usesPostalCode()`, `isLandlocked()`, `getAr5()`, `isEuMember()`, `getDataProtection()`) return whatever value it holds. The port's getters are typed: a list getter such as TLDs gives no domains for a map, a string getter gives an empty string for a scalar, where PHP's `?string` getters throw a TypeError, and the three boolean getters give Unknown for a value that is not a bool. The map getters keep a list as it is, keyed by its index. The shipped data always has the declared shape, so this shows only after With."
+tests = ["conformance_test.go::TestConformanceCountryByCode", "countries_test.go::TestGettersReadTheShapesTheDataNeverUses", "testdata/conformance/country.json#country-tld-on-a-map"]
 
 [[ability]]
 id = "countries.country.translations_circular_keys"

@@ -11,12 +11,16 @@ Recipes for the jobs this package is imported for: a country selector, a checkou
 ```go
 options := slices.Clone(countries.Shortlist())
 slices.SortFunc(options, func(a, b countries.Country) int { return strings.Compare(a.Name(), b.Name()) })
-for _, c := range options {
+for _, c := range options[:3] {
 	fmt.Println(c.Alpha2(), c.Name())
 }
+// Output:
+// AF Afghanistan
+// AL Albania
+// DZ Algeria
 ```
 
-The first three lines print `AF Afghanistan`, `AL Albania` and `DZ Algeria`.
+The example prints the first three options; drop `[:3]` to walk all 250.
 
 **How it works.** `Shortlist()` returns a fresh slice, so sorting it changes nothing that is shared. Each record holds the names, the codes, one calling code, one currency code and the emoji, which is all a selector needs. Take `All()` when the page shows more.
 
@@ -24,7 +28,7 @@ The first three lines print `AF Afghanistan`, `AL Albania` and `DZ Algeria`.
 
 - `strings.Compare` orders by bytes, so a name that starts with a letter outside ASCII, such as Åland Islands, sorts after Zambia. Sort with a collator when the order must match what readers expect.
 - Store the code, not the name.
-- This is `Example_countrySelector` in `example_test.go`, which walks the first three options; CI runs it.
+- This is `Example_countrySelector` in `example_test.go`; CI runs it.
 
 ## A checkout form
 
@@ -42,9 +46,14 @@ form := order{Country: "be", Currency: "eur"}
 errs, err := validation.Validate(context.Background(), &form,
 	rule.Field(&form.Country, rule.Required, countryrule.Country()),
 	rule.Field(&form.Currency, rule.Required, countryrule.Currency()))
-
+if err != nil {
+	log.Fatal(err)
+}
 country, _ := countries.Lookup(form.Country)
 currency, _ := countries.LookupCurrency(form.Currency)
+fmt.Println(len(errs), country.Alpha2(), currency.Code(), strings.EqualFold(form.Country, country.Alpha2()))
+// Output:
+// 0 BE EUR true
 ```
 
 **How it works.** Both rules take a code in any case, so `be` and `eur` pass. `rule.Required` comes first: without it the rules skip a field that is missing, null or blank. `Lookup` and `LookupCurrency` then give the records, whose `Alpha2()` and `Code()` are the uppercase spellings to store.
@@ -53,7 +62,7 @@ currency, _ := countries.LookupCurrency(form.Currency)
 
 - A three-letter code fails the `country` rule, and so does `UK`, which is not an ISO code.
 - The rules check that a code exists. They do not check that the application ships to that country.
-- This is `Example_checkout` in `countryrule/example_test.go`. [Validation](validation.md) shows the same rules in a route.
+- This is `Example_checkout` in `countryrule/example_test.go`; CI runs it. [Validation](validation.md) shows the same rules in a route.
 
 ## The flags of a region
 

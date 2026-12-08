@@ -177,8 +177,9 @@ Most code ports line by line. These differences matter while you port:
 - **The Maldives' data protection.** Its own record holds `false`; `DataProtection()` returns `""`.
 - **Values, not objects.** `With` returns a copy; the original never changes. There is no `set()`:
   `With` reports `ErrMissingAttributes` for a value that empties a mandatory attribute, which PHP's
-  `set()` stores. `New` refuses a code that is not a string, which PHP passes through. Typed getters
-  return nothing for an attribute that `With` gave another shape.
+  `set()` stores. `New` refuses a code that is not a string, which PHP passes through. For an
+  attribute that `With` gave another shape, a typed getter returns its zero value, where PHP's
+  typed getters throw and its untyped ones return the value.
 - **Three-state booleans.** `UsesPostalCode()`, `Landlocked()` and `EUMember()` return a `Tristate`.
   `.True()` is PHP's answer; `.Known()` tells "not recorded" from `false`.
 - **Empty instead of `null`.** Getters return zero values for missing data. `divisions.Lookup` returns an

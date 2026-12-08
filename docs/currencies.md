@@ -59,11 +59,12 @@ The code is compared without regard to case, with PHP's folding for currencies (
 
 ## JSON
 
-A `Currency` marshals to the record the data holds, with the upstream's field names. A record the
-application changed with `With` is written as it holds it, keys and all:
+A `Currency` marshals to the record the data holds, with the upstream's field names in the order
+the data has them. A record the application changed with `With` is written as it holds it, keys,
+order and all:
 
 ```json
-{"iso_4217_code":"EGP","iso_4217_name":"Egyptian Pound","iso_4217_numeric":818,"iso_4217_minor_unit":2}
+{"iso_4217_code":"EGP","iso_4217_numeric":818,"iso_4217_name":"Egyptian Pound","iso_4217_minor_unit":2}
 ```
 
 Next: [Flags, boundaries and divisions](flags-geojson-divisions.md).

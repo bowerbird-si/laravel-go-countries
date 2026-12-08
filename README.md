@@ -102,9 +102,12 @@ Values that don't change:
   constructor's check; `With(key, value)` returns a copy with one attribute set, and reports
   `ErrMissingAttributes` for a value that empties a mandatory attribute, where PHP's `set()` stores
   anything.
-- **Typed getters.** After `With` gives an attribute another shape, a getter returns nothing for it
-  (`TLDs()` for a map, say), where PHP returns whatever array is there. The shipped data always has
-  the expected shapes.
+- **Typed getters.** After `With` gives an attribute another shape, a getter returns its zero value
+  for it: `TLDs()` gives nothing for a map, `UsesPostalCode()`, `Landlocked()` and `EUMember()` give
+  `Unknown` for a value that is not a bool, `AR5()` and `DataProtection()` give an empty string for
+  a value that is not a text. PHP's `?string` and `?array` getters throw a `TypeError` there, and
+  its untyped getters return the value as it is. The map getters keep a list as it is. The shipped
+  data always has the expected shapes.
 - **Time zones and locales are a snapshot.** `Timezones()` and `Locales()` return the lists of the pinned
   test environment (tzdata 2026.5, ICU 72.1), the same on every server. PHP reads the server's own.
 
@@ -156,7 +159,7 @@ standard library alone.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-106 tests · 9,386 PHP fixtures · 7 fuzz targets (counted by `kit readme`)
+109 tests · 9,386 PHP fixtures · 7 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
