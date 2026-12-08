@@ -12,7 +12,7 @@ language = "go"
 kind = "port"
 license = "MIT AND ODbL-1.0"    # the code is MIT; the bundled translations and boundaries are under ODbL-1.0 (NOTICE, LICENSES/)
 description = "Go port of rinvex/countries: country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules."
-status = "pre-release"          # pre-release until the first release, then alpha | beta | stable
+status = "alpha"                # pre-release until the first release, then alpha | beta | stable
 laravel = true
 maintenance = "active"          # active | maintenance | unmaintained
 security_sensitive = true       # the package decodes JSON and Go values an application may take from outside
@@ -20,7 +20,7 @@ trust_line = false              # the maintainers' decision; shows the trust lin
 used_in_bowerbird = false       # true only when Bowerbird runs it
 
 [readme]
-listed = false                  # true once the package's listing on oss.bowerbird.si is approved; the site lists only packages with true
+listed = true                   # true once the package's listing on oss.bowerbird.si is approved; the site lists only packages with true
 scorecard_badge = false         # true once an OpenSSF Scorecard report is published
 
 [[readme.related]]

@@ -5,7 +5,7 @@ This page installs the module, looks up a first country and explains where the d
 ## Install
 
 ```sh
-go get github.com/bowerbird-si/laravel-go-countries
+go get github.com/bowerbird-si/laravel-go-countries@v0.1.0
 ```
 
 The module needs Go 1.27. The root package and the three asset packages use the standard library only;

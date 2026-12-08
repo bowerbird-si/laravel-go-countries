@@ -6,6 +6,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-08
+
 ### Added
 
 - `Lookup`, `All` and `Shortlist`: the 250 countries of rinvex/countries v9.1.0 from the country's own
@@ -30,61 +32,3 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   are listed in the README.
 - `design/threat-model.md`, `docs/security.md` and eight fuzz targets, five with a committed
   corpus, for the input an application may take from outside. No file name is ever built from a code.
-
-### Fixed
-
-- `WherePath` added a segment's length to its byte count before checking it, which a segment near
-  2 GiB could wrap on a 32-bit architecture. Each segment is measured against what is left first.
-- `Currency()` panicked after `With` set `currency` to an empty Go map, and a list or a record of
-  another shape set under `currency.` was lost. A currency now keeps whatever the data holds, and an
-  empty attribute gives none, as PHP's `getCurrency()` does.
-- `LanguageIn` read the literal `languages.` key for a language the record does not hold; it falls
-  back to the first official language, as PHP's `getLanguage()` does.
-- `TranslationIn("0")` missed the element that PHP's `array_merge()` numbers 0, and a record of two
-  empty names was passed over as if it were missing.
-- `Where` compared numeric strings by their value as a double alone, so `"9223372036854775807"`
-  equalled `"9223372036854775808"`, where PHP keeps them apart. It now reads and orders them as PHP
-  8.5 does, from rules observed on the running interpreter; the order of `Translations()` uses the
-  same comparison.
-- A float compared with a text was spelled `1.0E-05`, where PHP writes `1.0E-5`.
-- `WherePath` accepted 512 bytes in every segment; the limit counts the dotted path, dots included.
-- The maps the getters build, and the merge of `Translations()`, took time in proportion to the
-  square of the number of keys. They keep an index now.
-- The byte limit of a conversion was counted per JSON document, so two 9 MiB values passed in one
-  call.
-- `Translations()` named its file after the record's own code. It names it after the fixed table's
-  spelling, as every other lookup does, so no file name comes from input.
-- An unknown `Where` operator was repeated in full in its error. Long values are clipped.
-- `Where` read its value again as a number for every record when it was compared with a text field
-  or an array, so a numeric text of four kilobytes against `capital` took 3.8 ms and 1 MB a query.
-  The value is read once, each element of an array included: that query now takes 26 µs and 4.2 KB,
-  and 13 µs and under 50 bytes when the text is not a number.
-- A `json.Number` was read with Go's parsers: `+1`, `01`, `NaN` and `Inf` built a record that
-  `json.Marshal` then failed on, and its bytes did not count towards the 16 MiB limit. It follows
-  JSON's grammar now and is `ErrInvalidValue` otherwise, from `New`, `With` and `Where` alike.
-- `Get` allocated twice for a key that is not an index of a list. It allocates nothing.
-- A list index was accumulated in the machine's own int, so on a 32-bit architecture its digits
-  wrapped: `Get("alt_spellings.4294967296")` gave the first spelling, and
-  `Get("alt_spellings.2147483648")` panicked. The index is checked before every step, the same on
-  every architecture.
-- The generator accepted a directory without Git metadata once its changelog named the release, it
-  read Git with replacement objects enabled, and it passed the process's environment on, so that an
-  inherited `GIT_DIR` selected another repository. It requires a Git checkout at the pinned commit,
-  and reads with replacements disabled, without Git's variables and without system or global
-  configuration.
-- The README and the guide said the map getters keep a list as it is. They read each element as
-  their type, and the reshaped-attribute row of `parity.toml` says so. That row, the README and the
-  guide also record what `TranslationIn()` gives for a native name that is not a record, where
-  PHP's `getTranslation()` throws.
-- The cookbook's checkout recipe looked the codes up after its rules had failed. It shows the
-  failures and stops, as the example CI runs does.
-- The integer getters narrowed the data's integer to the machine's `int`: on a 32-bit architecture
-  `Extra().GeonameID()` gave 0 for 4294967296 and 1 for 4294967297, where PHP returns the value.
-  They return an `int64` now, the same on every architecture.
-
-### Changed
-
-- The README, `NOTICE` and the guide say of the SVG flags only what the sources establish, credit
-  countries/countries by the notice of the commit the upstream names, and give the evidence that the
-  translations are mledoze/countries data.
-- Methods PHP has no counterpart of, such as `IsZero` and `Map.Keys`, say so in their documentation.

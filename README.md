@@ -1,7 +1,7 @@
 # laravel-go-countries
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-countries/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-countries/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-go-countries/blob/main/docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%209%2C386%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT AND ODbL-1.0](https://img.shields.io/badge/licence-MIT%20AND%20ODbL--1.0-blue?style=flat)](#status-and-licence)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-countries/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-countries/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![Go reference](https://img.shields.io/badge/pkg.go.dev-reference-blue?style=flat&logo=go)](https://pkg.go.dev/github.com/bowerbird-si/laravel-go-countries) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/go-countries/) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%209%2C386%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT AND ODbL-1.0](https://img.shields.io/badge/licence-MIT%20AND%20ODbL--1.0-blue?style=flat)](#status-and-licence)
 <!-- /kit:badges -->
 
 Go port of [`rinvex/countries`](https://github.com/rinvex/countries): country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules.
@@ -10,12 +10,12 @@ It returns what the PHP package returns, for every country and every getter, exc
 deliberate differences, and is tested against 9,386 fixtures that PHP itself generated. The data is
 embedded in the module: no files to publish, no network, no configuration.
 
-**Status:** in development, not released yet.
+**Status:** alpha.
 
 ## Quick start
 
 ```sh
-go get github.com/bowerbird-si/laravel-go-countries
+go get github.com/bowerbird-si/laravel-go-countries@v0.1.0
 ```
 
 ```go
@@ -145,7 +145,7 @@ Laravel:
 ## Installation and configuration
 
 ```sh
-go get github.com/bowerbird-si/laravel-go-countries
+go get github.com/bowerbird-si/laravel-go-countries@v0.1.0
 ```
 
 | Import | What it adds |

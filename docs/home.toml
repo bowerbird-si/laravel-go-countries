@@ -2,7 +2,7 @@ tagline = "Country and currency data for 250 countries, with flags, boundaries a
 
 lead = "A Go port of rinvex/countries for Laravel for Go. Look a country up by its code, query the 250 countries and territories, and read their names, codes, currencies, languages and dialling data. Validate country and currency codes in a form, and import the SVG flags, GeoJSON boundaries and administrative divisions only where they are shown. The data is embedded and is checked against what the PHP package returns."
 
-install = "go get github.com/bowerbird-si/laravel-go-countries"
+install = "go get github.com/bowerbird-si/laravel-go-countries@v0.1.0"
 
 [[feature]]
 title = "250 countries and 156 currencies"
