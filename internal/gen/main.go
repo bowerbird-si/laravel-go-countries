@@ -116,16 +116,21 @@ func verifyUpstream(dir string) (string, error) {
 // src is where generate reads the upstream's files.
 var src source
 
-// source reads the upstream's files from a commit that was verified. Git's replacement objects
-// are disabled for every read, so an object cannot stand in for another.
+// source reads the upstream's files from a commit that was verified, in a checkout the maintainer
+// trusts: its Git metadata and the git executable are the maintainer's input, and nothing else
+// takes part. Git's replacement objects are disabled for every read, so an object cannot stand in
+// for another, and Git runs with gitEnv, so that no variable of the environment and no
+// configuration outside the checkout selects what is read.
 type source struct {
 	dir    string
 	commit string
 }
 
-// git runs Git in the checkout with replacement objects disabled.
+// git runs Git in the checkout with replacement objects disabled and with gitEnv.
 func (s source) git(args ...string) ([]byte, error) {
-	return exec.Command("git", append([]string{"--no-replace-objects", "-C", s.dir}, args...)...).Output()
+	cmd := exec.Command("git", append([]string{"--no-replace-objects", "-C", s.dir}, args...)...)
+	cmd.Env = gitEnv()
+	return cmd.Output()
 }
 
 // name is path inside the checkout, with forward slashes.

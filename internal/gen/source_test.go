@@ -4,9 +4,43 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// gitIn runs Git in dir and returns what it printed; the test fails when Git does.
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// newRepo is an empty Git repository in a fresh directory, with a resources directory.
+func newRepo(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q")
+	if err := os.Mkdir(filepath.Join(dir, "resources"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// writeFile puts content in resources/name of the repository dir.
+func writeFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "resources", name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // pinnedRepo is a Git repository of two commits. The first holds resources/file with "pinned"; the
 // second holds it with "replaced" and adds resources/added. A replacement ref then stands the
@@ -14,42 +48,20 @@ import (
 // first commit with the file changed in it and another one untracked.
 func pinnedRepo(t *testing.T) (dir, pinned, other string) {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
-	dir = t.TempDir()
-	git := func(args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-C", dir}, args...)...)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	write := func(name, content string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, "resources", name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	git("init", "-q")
-	if err := os.Mkdir(filepath.Join(dir, "resources"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write("file", "pinned\n")
-	git("add", "-A")
-	git("commit", "-q", "-m", "pinned")
-	pinned = git("rev-parse", "HEAD")
-	write("file", "replaced\n")
-	write("added", "added\n")
-	git("add", "-A")
-	git("commit", "-q", "-m", "replaced")
-	other = git("rev-parse", "HEAD")
-	git("replace", "-f", pinned, other)
-	git("checkout", "-q", "--detach", pinned)
-	write("file", "working tree\n")
-	write("untracked", "untracked\n")
+	dir = newRepo(t)
+	writeFile(t, dir, "file", "pinned\n")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "pinned")
+	pinned = gitIn(t, dir, "rev-parse", "HEAD")
+	writeFile(t, dir, "file", "replaced\n")
+	writeFile(t, dir, "added", "added\n")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "replaced")
+	other = gitIn(t, dir, "rev-parse", "HEAD")
+	gitIn(t, dir, "replace", "-f", pinned, other)
+	gitIn(t, dir, "checkout", "-q", "--detach", pinned)
+	writeFile(t, dir, "file", "working tree\n")
+	writeFile(t, dir, "untracked", "untracked\n")
 	return dir, pinned, other
 }
 
@@ -82,6 +94,43 @@ func TestSourceReadsTheVerifiedObjects(t *testing.T) {
 	// above is on the commit, not on a path Git cannot resolve.
 	if got, err := (source{dir: dir, commit: other}).readFile(file); err != nil || string(got) != "replaced\n" {
 		t.Errorf("readFile of the other commit gave %q, %v; want its own object", got, err)
+	}
+}
+
+// Git's variables in the environment name no other repository: with GIT_DIR and GIT_WORK_TREE
+// pointing at a second checkout, the generator still reads the directory it was given, and Git's
+// configuration from outside the checkout takes no part.
+func TestSourceIgnoresTheGitEnvironment(t *testing.T) {
+	dir, pinned, _ := pinnedRepo(t)
+	second := newRepo(t)
+	writeFile(t, second, "file", "second\n")
+	gitIn(t, second, "add", "-A")
+	gitIn(t, second, "commit", "-q", "-m", "second")
+	t.Setenv("GIT_DIR", filepath.Join(second, ".git"))
+	t.Setenv("GIT_WORK_TREE", second)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(second, "other-index"))
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.bare")
+	t.Setenv("GIT_CONFIG_VALUE_0", "true")
+	if commit, err := headCommit(dir); err != nil || commit != pinned {
+		t.Errorf("headCommit with GIT_DIR set elsewhere gave %q, %v; want %s", commit, err, pinned)
+	}
+	s := source{dir: dir, commit: pinned}
+	if got, err := s.readFile(filepath.Join(dir, "resources", "file")); err != nil || string(got) != "pinned\n" {
+		t.Errorf("readFile with GIT_DIR set elsewhere gave %q, %v; want the given checkout's object", got, err)
+	}
+	// The environment the test set is the one Git would have followed.
+	if out, err := exec.Command("git", "-C", dir, "rev-parse", "--absolute-git-dir").Output(); err != nil || !strings.HasPrefix(strings.TrimSpace(string(out)), second) {
+		t.Errorf("plain Git in the first checkout uses %q, %v; want the second checkout's, so the check is not vacuous", out, err)
+	}
+	env := gitEnv()
+	for _, v := range env {
+		if strings.HasPrefix(v, "GIT_") && !strings.HasPrefix(v, "GIT_CONFIG_") && !strings.HasPrefix(v, "GIT_ATTR_") {
+			t.Errorf("gitEnv keeps %q", v)
+		}
+	}
+	if !slices.Contains(env, "GIT_CONFIG_NOSYSTEM=1") || !slices.Contains(env, "GIT_CONFIG_GLOBAL=/dev/null") {
+		t.Errorf("gitEnv does not turn off Git's system and global configuration: %q", env)
 	}
 }
 
