@@ -353,6 +353,15 @@ func TestGet(t *testing.T) {
 	}).AllocedBytesPerOp(); bytes != 0 {
 		t.Errorf("Get of a missing path of one megabyte allocates %d bytes per call: it splits the path", bytes)
 	}
+	// A key that is not an index of a list is read in place: a missing index allocates nothing.
+	if bytes := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			_, _ = eg.Get("alt_spellings.unknown")
+		}
+	}).AllocedBytesPerOp(); bytes != 0 {
+		t.Errorf("Get of a missing index of a list allocates %d bytes per call", bytes)
+	}
 
 	var zero countries.Country
 	if v, ok := zero.Get("name"); ok || v != nil || zero.Attributes() != nil {

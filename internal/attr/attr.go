@@ -284,13 +284,24 @@ func Ints(v any) []int {
 }
 
 // listIndex parses key as a list index. PHP turns a decimal string into an integer key only when
-// the string is that integer's canonical form.
+// the string is that integer's canonical form. The digits are read in place: a key that is not an
+// index costs nothing, where an error from strconv would carry a copy of the key.
 func listIndex(key string, length int) (int, bool) {
-	i, err := strconv.Atoi(key)
-	if err != nil || i < 0 || i >= length || strconv.Itoa(i) != key {
+	if key == "" || len(key) > 18 {
 		return 0, false
 	}
-	return i, true
+	index := 0
+	for i := 0; i < len(key); i++ {
+		if c := key[i]; c < '0' || c > '9' {
+			return 0, false
+		} else {
+			index = index*10 + int(c-'0')
+		}
+	}
+	if (len(key) > 1 && key[0] == '0') || index >= length {
+		return 0, false
+	}
+	return index, true
 }
 
 // IntKey reports whether PHP stores key as an integer key: the canonical spelling of an integer
