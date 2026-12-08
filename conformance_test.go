@@ -599,7 +599,11 @@ func longlistCurrencies(t *testing.T, php *attr.Object) {
 		case int64:
 			numeric = int(n)
 		case string:
-			numeric, _ = strconv.Atoi(n)
+			parsed, err := strconv.Atoi(n)
+			if err != nil {
+				t.Errorf("currency %s: PHP spells iso_4217_numeric as %q, which is no number", code, n)
+			}
+			numeric = parsed
 		default:
 			t.Errorf("currency %s: PHP spells iso_4217_numeric as %#v, neither an integer nor a text", code, n)
 		}
@@ -611,7 +615,10 @@ func longlistCurrencies(t *testing.T, php *attr.Object) {
 		default:
 			t.Errorf("currency %s: PHP spells iso_4217_name as %#v, neither a text nor null", code, n)
 		}
-		minor, _ := fixtures.Get(record, "iso_4217_minor_unit").(int64)
+		minor, isInt := fixtures.Get(record, "iso_4217_minor_unit").(int64)
+		if !isInt {
+			t.Errorf("currency %s: PHP spells iso_4217_minor_unit as %#v, not an integer", code, fixtures.Get(record, "iso_4217_minor_unit"))
+		}
 		if currency.Code() != code || currency.Name() != name || currency.Numeric() != numeric || currency.MinorUnit() != int(minor) {
 			t.Errorf("LookupCurrency(%s) gives %q %d %q %d; PHP %s", code, currency.Code(), currency.Numeric(), currency.Name(), currency.MinorUnit(), fixtures.Show(details))
 		}
@@ -961,7 +968,10 @@ func byCodeExpect(t *testing.T, id string, value any) any {
 	t.Helper()
 	switch id {
 	case "country-native-name-shortlist-shape", "country-language-aq-has-none", "country-language-null-first":
-		list, _ := value.([]any)
+		list, ok := value.([]any)
+		if !ok {
+			t.Fatalf("%s: PHP answered %#v where the port gives a list; no diverged row records it", id, value)
+		}
 		for i, item := range list {
 			list[i] = stringOrNull(t, id, item)
 		}
@@ -1078,8 +1088,12 @@ var phpThrewByCode = map[string]string{
 // PHP's array_merge() and ksort() do them, and asked for by name.
 func TestConformanceTranslationsAfterSet(t *testing.T) {
 	natives := func(t *testing.T, value any) countries.Country { return modified(t, "aq", "name.native", value) }
+	aq, err := countries.Lookup("aq")
+	if err != nil {
+		t.Fatal(err)
+	}
 	records := map[string]countries.Country{
-		"country-translation-native-scalar":          natives(t, "oops"),
+		"country-translation-native-scalar":          natives(t, json.RawMessage(`{"fra": "oops"}`)),
 		"country-translation-native-list":            natives(t, json.RawMessage(`{"fra": ["test"]}`)),
 		"country-translation-native-null":            natives(t, json.RawMessage(`{"fra": null}`)),
 		"country-translations-numeric-native-key":    natives(t, json.RawMessage(`{"10": {"common": "ten", "official": "ten"}}`)),
@@ -1107,9 +1121,12 @@ func TestConformanceTranslationsAfterSet(t *testing.T) {
 			}
 			switch {
 			case fixtures.Get(result, "ok") != true && id == "country-translation-native-scalar":
-				// PHP's getNativeNames() is declared ?array and throws for a scalar, so nothing merges:
-				// the port gives no translation (countries.country.getters_on_reshaped_attributes).
-				fixtures.Equal(t, fixtures.JSON(t, []countries.Translation{country.TranslationIn("fra"), country.TranslationIn("deu")}), fixtures.Tree(t, []byte(`[null, null]`)), id)
+				// PHP's getTranslation('fra') is declared array and throws for the native name the
+				// application set to a string, which getTranslations() returns as it is. The port's
+				// TranslationIn returns that value as it holds it, and the other languages are as
+				// before (countries.country.getters_on_reshaped_attributes). PHP answers for 'deu' on
+				// the same record: {"common":"Antarktis","official":"Antarktika"}.
+				fixtures.Equal(t, fixtures.JSON(t, []countries.Translation{country.TranslationIn("fra"), country.TranslationIn("deu"), aq.TranslationIn("deu")}), fixtures.Tree(t, []byte(`["oops", {"common":"Antarktis","official":"Antarktika"}, {"common":"Antarktis","official":"Antarktika"}]`)), id)
 			case fixtures.Get(result, "ok") != true && id == "country-translation-native-names-scalar":
 				// The same TypeError from getNativeNames(): the port gives no native names.
 				if b, _ := json.Marshal(country.NativeNames()); string(b) != "null" {

@@ -1028,6 +1028,44 @@ func TestTranslationsOfWhatAnApplicationSet(t *testing.T) {
 	}
 }
 
+// PHP's getTranslation() is declared array and throws for a native name the application set to
+// something that is not a record, where its getTranslations() and getNativeNames() return that
+// value as it is. TranslationIn returns it as it holds it, with empty names; a language the
+// application did not touch is as before.
+func TestTranslationInKeepsANativeNameOfAnotherShape(t *testing.T) {
+	aq, err := countries.Lookup("aq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := modified(t, "aq", "name.native", map[string]any{
+		"deu": map[string]any{"common": "German", "official": "German official"},
+		"fra": "scalar",
+		"xx":  false,
+	})
+	for lang, want := range map[string]string{
+		"fra": `"scalar"`,
+		"xx":  `false`,
+		"deu": `{"common":"German","official":"German official"}`,
+	} {
+		if b, _ := json.Marshal(set.TranslationIn(lang)); string(b) != want {
+			t.Errorf("TranslationIn(%s) = %s, want %s", lang, b, want)
+		}
+	}
+	if untouched, _ := json.Marshal(aq.TranslationIn("nld")); set.TranslationIn("nld") != aq.TranslationIn("nld") {
+		t.Errorf("TranslationIn(nld) = %s beside a native name of another shape; want %s, the shipped translation", func() string { b, _ := json.Marshal(set.TranslationIn("nld")); return string(b) }(), untouched)
+	}
+	if c := set.TranslationIn("fra"); c.Common() != "" || c.Official() != "" || c.IsZero() {
+		t.Errorf("TranslationIn(fra) gives Common %q, Official %q, zero %v; want empty names for a value that is present", c.Common(), c.Official(), c.IsZero())
+	}
+	if b, _ := json.Marshal(set.NativeNames()); string(b) != `{"deu":{"common":"German","official":"German official"},"fra":"scalar","xx":false}` {
+		t.Errorf("NativeNames() = %s, want the three entries as they are, as PHP returns them", b)
+	}
+	named, ok := set.Translations().Get("fra")
+	if b, _ := json.Marshal(named); !ok || string(b) != `"scalar"` {
+		t.Errorf("Translations()[fra] = %s, %v; want the scalar, as PHP's getTranslations()['fra'] holds it", b, ok)
+	}
+}
+
 // The maps the getters return are built in time proportional to the record. An application may set
 // an attribute of any width, and each of its keys must cost as much as the first.
 func TestWideAttributesStayFast(t *testing.T) {
