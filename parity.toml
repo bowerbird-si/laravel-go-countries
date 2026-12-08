@@ -108,7 +108,7 @@ tests = [
 id = "countries.loader.where"
 upstream = "CountryLoader::where($key, $operator, $value), with operatorForWhere(), get(), pluck() and collapse()"
 status = "diverged"
-reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments, dots included, gives ErrInvalidPath, where PHP has no limit. A path given as segments takes strings only: PHP's key array can hold other values, a null that ends the walk of the path there while a wildcard before it still collapses what it found, and an integer or a boolean that becomes an array key as PHP casts it. A JSON number beyond the range of a double, which PHP's json_decode reads as INF, is ErrInvalidValue. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
+reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments, dots included, gives ErrInvalidPath, where PHP has no limit. A path given as segments takes strings only: PHP's key array can hold other values, such as a null that ends the walk there, or an integer or a boolean that PHP casts to an array key. An earlier wildcard collapses the results only if another wildcard follows, as in ['currency', '*', null, '*'] but not ['currency', '*', null]. A JSON number beyond the range of a double, which PHP's json_decode reads as INF, is ErrInvalidValue. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
 tests = [
     "conformance_test.go::TestConformanceWhere",
     "testdata/conformance/where.json#where-unknown-operator-falls-back-to-equality",
@@ -117,6 +117,8 @@ tests = [
     "internal/phpcmp/comparison_test.go::TestConformanceComparison",
     "countries_test.go::TestWhereReadsJSONAsPHPDecodesIt",
     "countries_test.go::TestWhereReadsItsValueOnce",
+    "where_internal_test.go::TestAddPathBytes",
+    "where_internal_test.go::TestLoaderThreeWildcards",
     "countries_test.go::TestJSONNumbersPassTheJSONGrammar",
     "internal/phpcmp/phpcmp_test.go::TestPreparedAgreesWithMatch",
     "countries_test.go::TestAListIndexPastTheListIsNotFound",
@@ -469,7 +471,7 @@ tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/ge
 id = "countries.country.get_area_fraction"
 upstream = "Country::getArea() on a record with a fractional area (mc, um, va), or with an integer beyond 2^53"
 status = "diverged"
-reason = "PHP declares the area as ?int: it throws a TypeError for any float, the fractions of three countries included, and returns an integer of any size exactly. Area returns a float64: the fraction, and an integer beyond 2^53 with its precision lost, where Get(\"geo.area\") returns the data's exact value."
+reason = "PHP declares the area as ?int: it throws a TypeError for any float, the fractions of three countries included, and returns any PHP integer exactly. Area returns fractions and integers as float64. An integer beyond 2^53 can lose precision. Get(\"geo.area\") returns the data's exact value."
 tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:va", "countries_test.go::TestAreaIsAFloat64"]
 
 [[ability]]
@@ -802,9 +804,9 @@ tests = ["conformance_test.go::TestConformanceGetters", "conformance_test.go::Te
 
 [[ability]]
 id = "countries.country.get_timezones_invalid_code"
-upstream = "Country::getTimezones() with a nonempty alpha-2 code of another byte length than two"
+upstream = "Country::getTimezones() with an alpha-2 code of another byte length than two, besides the falsy strings"
 status = "diverged"
-reason = "PHP throws a ValueError. The port gives an empty slice, as it does for any code it does not know, which is also what PHP returns for two bytes that are no country."
+reason = "PHP throws a ValueError. The port gives an empty slice, as it does for any code it does not know, which is also what PHP returns for two bytes that are no country. Both return null (nil in Go) for the empty string and the string 0."
 tests = ["conformance_test.go::TestConformanceCountryRuntimeLists", "testdata/conformance/country.json#country-runtime-one-letter"]
 
 # --- Laravel ---

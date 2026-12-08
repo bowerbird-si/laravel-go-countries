@@ -10,7 +10,8 @@ name = "laravel-go-countries"
 slug = "go-countries"
 language = "go"
 kind = "port"
-license = "MIT AND ODbL-1.0"    # the code is MIT; the bundled translations and boundaries are under ODbL-1.0 (NOTICE, LICENSES/)
+# MIT code, mledoze data under ODbL-1.0 / DBCL-1.0, and ICU 72.1 locale data under Unicode-DFS-2016 (see NOTICE).
+license = "MIT AND ODbL-1.0 AND Unicode-DFS-2016"
 description = "Go port of rinvex/countries: country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules."
 status = "alpha"                # pre-release until the first release, then alpha | beta | stable
 laravel = true

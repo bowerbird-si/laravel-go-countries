@@ -88,7 +88,7 @@ A translation is a `Translation` with `Common()` and `Official()`, where PHP ret
 | `getLatitudeDesc()`, `getLongitudeDesc()` | `c.Geo().LatitudeDesc()`, `c.Geo().LongitudeDesc()` |
 | `getMaxLatitude()`, `getMaxLongitude()` | `c.Geo().MaxLatitude()`, `c.Geo().MaxLongitude()` |
 | `getMinLatitude()`, `getMinLongitude()` | `c.Geo().MinLatitude()`, `c.Geo().MinLongitude()` |
-| `getArea()` | `c.Geo().Area()`, a `float64`; `Get("geo.area")` for the exact integer |
+| `getArea()` | `c.Geo().Area()`, a `float64`. PHP rejects every float with a `TypeError`. Use `Get("geo.area")` for the exact value. |
 | `getRegion()`, `getSubregion()` | `c.Geo().Region()`, `c.Geo().Subregion()` |
 | `getRegionCode()`, `getSubregionCode()` | `c.Geo().RegionCode()`, `c.Geo().SubregionCode()` |
 | `getWorldRegion()` | `c.Geo().WorldRegion()` |
@@ -169,22 +169,25 @@ Most code ports line by line. These differences matter while you port:
 - **No silent `=`.** An unknown `where` operator is an error, not an equality test. A path longer than
   512 bytes, dots included, or more than 32 segments is `ErrInvalidPath`; PHP has no limit.
   `WherePath` takes string segments only: PHP's key array can hold other values, such as a `null`
-  that ends the walk of the path there, while a `*` before it still collapses what the wildcard
-  found. A JSON number beyond the range of a double is `ErrInvalidValue`; PHP reads it as `INF`.
+  that ends the walk there. An earlier wildcard collapses the results only if another `*` follows,
+  as in `['currency', '*', null, '*']` but not `['currency', '*', null]`. A JSON number beyond the
+  range of a double is `ErrInvalidValue`; PHP reads it as `INF`.
   A `json.Number` that is not a JSON number, such as `+1`, `01` or `NaN`, which Go's own parsers
   read, is refused the same way by `New`, `With` and `Where`.
 - **No `TypeError`s.** Where PHP's declared return type rejects the data, the port returns a value: the
   fractional area of Monaco, the US Minor Outlying Islands and the Vatican; an empty string for codes the
   data holds as the integer 0 (EDGAR, ITU, FIFA, MARC, the international prefix); 0 and an empty list for
   Kosovo's missing number lengths; the calling code and currency of a short-list record; an empty slice
-  of time zones for a code of another byte length than two.
+  of time zones for a code of another byte length than two. For `""` and `"0"`, the port returns
+  `nil` and PHP returns `null`.
 - **The Maldives' data protection.** Its own record holds `false`; `DataProtection()` returns `""`.
 - **Values, not objects.** `With` returns a copy; the original never changes. There is no `set()`:
   `With` reports `ErrMissingAttributes` for a value that empties a mandatory attribute, which PHP's
   `set()` stores. `New` refuses a code that is not a string, which PHP passes through. For an
   attribute that `With` gave another shape, a typed getter returns its zero value, where PHP's
-  typed getters throw and its untyped ones return the value. The map getters keep a list keyed by
-  its index and read each element as their type, where PHP returns the list as it is.
+  typed getters throw if the value violates the declared type and its untyped getters return it.
+  PHP also returns a map intact from `getTlds()`, where `TLDs()` returns `nil`. The map getters keep
+  a list keyed by its index and read each element as their type, where PHP returns the list as it is.
   `TranslationIn()` returns a native name that is not a record as it holds it, where PHP's
   `getTranslation()` throws.
 - **Three-state booleans.** `UsesPostalCode()`, `Landlocked()` and `EUMember()` return a `Tristate`.

@@ -124,13 +124,18 @@ func TestSourceIgnoresTheGitEnvironment(t *testing.T) {
 		t.Errorf("plain Git in the first checkout uses %q, %v; want the second checkout's, so the check is not vacuous", out, err)
 	}
 	env := gitEnv()
+	safe := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1"}
 	for _, v := range env {
-		if strings.HasPrefix(v, "GIT_") && !strings.HasPrefix(v, "GIT_CONFIG_") && !strings.HasPrefix(v, "GIT_ATTR_") {
-			t.Errorf("gitEnv keeps %q", v)
+		if strings.HasPrefix(v, "GIT_") && !slices.Contains(safe, v) {
+			name, _, _ := strings.Cut(v, "=")
+			t.Errorf("gitEnv keeps unexpected variable %q", name)
 		}
 	}
-	if !slices.Contains(env, "GIT_CONFIG_NOSYSTEM=1") || !slices.Contains(env, "GIT_CONFIG_GLOBAL=/dev/null") {
-		t.Errorf("gitEnv does not turn off Git's system and global configuration: %q", env)
+	for _, v := range safe {
+		if !slices.Contains(env, v) {
+			name, _, _ := strings.Cut(v, "=")
+			t.Errorf("gitEnv does not set %s as required", name)
+		}
 	}
 }
 

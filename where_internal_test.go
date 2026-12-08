@@ -3,6 +3,7 @@ package countries
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,6 +38,38 @@ func TestConformanceLoaderGet(t *testing.T) {
 			fixtures.Equal(t, got, fixtures.Get(value, "value"), "loaderLookup")
 		})
 	}
+}
+
+func TestAddPathBytes(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		used, segment int
+		want          int
+		ok            bool
+	}{
+		{"exact limit", 1, maxPathBytes - 1, maxPathBytes, true},
+		{"over limit", 1, maxPathBytes, 0, false},
+		{"empty segment after extra dot", maxPathBytes + 1, 0, 0, false},
+		{"would overflow int", 1, math.MaxInt, 0, false},
+	} {
+		if got, ok := addPathBytes(test.used, test.segment); got != test.want || ok != test.ok {
+			t.Errorf("%s: addPathBytes(%d, %d) = %d, %t; want %d, %t", test.name, test.used, test.segment, got, ok, test.want, test.ok)
+		}
+	}
+}
+
+func TestLoaderThreeWildcards(t *testing.T) {
+	target := fixtures.Tree(t, []byte(`[
+		{"children":[[{"id":"a"},{}],null,[{"id":"b"}]]},
+		{"children":false},
+		{"children":{"group":[{"id":"c"}]}},
+		{"children":[]}
+	]`))
+	got, found := loaderLookup(target, []string{"*", "children", "*", "*", "id"})
+	if !found {
+		t.Fatal("expected a wildcard result")
+	}
+	fixtures.Equal(t, got, []any{"a", nil, "b", "c"}, "ordered leaves")
 }
 
 // loaderSegments is the key as PHP received it: a null, a dotted string, or an array of segments.

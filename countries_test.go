@@ -442,8 +442,37 @@ func TestIntGettersKeepTheDataWhole(t *testing.T) {
 	}
 }
 
+func TestCurrencyNumericStringRange(t *testing.T) {
+	eg := egypt(t)
+	for _, test := range []struct {
+		numeric string
+		want    int64
+	}{
+		{"036", 36},
+		{"9223372036854775807", 9223372036854775807},
+		{"9223372036854775808", 0},
+		{"-9223372036854775808", -9223372036854775808},
+		{"-9223372036854775809", 0},
+	} {
+		country, err := eg.With("currency", map[string]any{
+			"XXX": map[string]any{"iso_4217_numeric": test.numeric},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		currency := country.Currency()
+		if got := currency.Numeric(); got != test.want {
+			t.Errorf("Numeric() for %q = %d, want %d", test.numeric, got, test.want)
+		}
+		wantJSON := `{"iso_4217_numeric":"` + test.numeric + `"}`
+		if got, err := json.Marshal(currency); err != nil || string(got) != wantJSON {
+			t.Errorf("Marshal(%q) = %s, %v; want %s", test.numeric, got, err, wantJSON)
+		}
+	}
+}
+
 // Area is a float64, the port's own choice where PHP's ?int getter throws for any float. An integer
-// beyond 2^53 loses precision there, where PHP returns every integer exactly, and Get returns the
+// beyond 2^53 can lose precision there, where PHP returns every integer exactly, and Get returns the
 // data's exact value. PHP: getArea() of 9007199254740993 returns 9007199254740993, and of 23.0 and
 // 2.02 throws a TypeError.
 func TestAreaIsAFloat64(t *testing.T) {
@@ -452,8 +481,8 @@ func TestAreaIsAFloat64(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := set.Geo().Area(); got != 9007199254740992 {
-		t.Errorf("Area() of 9007199254740993 = %v; want 9007199254740992, the nearest float64, the documented loss", got)
+	if got := int64(set.Geo().Area()); got != 9007199254740992 {
+		t.Errorf("Area() of 9007199254740993 = %d; want 9007199254740992, the nearest float64, the documented loss", got)
 	}
 	if v, _ := set.Get("geo.area"); v != int64(9007199254740993) {
 		t.Errorf(`Get("geo.area") = %#v; want the exact integer, which PHP's getArea() returns too`, v)

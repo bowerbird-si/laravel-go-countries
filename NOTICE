@@ -34,7 +34,7 @@ THE SOFTWARE.
 --------------------------------------------------------------------------------
 The data files are the upstream's files, and keep the licences of their sources, which the
 upstream's README credits as follows. The code of this module is MIT (LICENSE); the module with its
-data is distributed under MIT AND ODbL-1.0, as kit.toml records.
+data is distributed under MIT AND ODbL-1.0 AND Unicode-DFS-2016, as kit.toml records.
 
 Country data, regions and divisions (data/, data/countries/, divisions/data/):
     hexorx/countries at commit b90e64959c292a593c6ae933a8a986853e65c58d (27th Sep, 2016), now
@@ -101,7 +101,7 @@ The time zone and locale tables in zones_gen.go
 
 Time zone names: IANA Time Zone Database, public domain (https://www.iana.org/time-zones).
 Locales by region: ICU 72.1 data, Copyright (c) 1991-2022 Unicode, Inc., under the licence in
-LICENSES/Unicode-ICU.txt, whose notice reads:
+LICENSES/Unicode-DFS-2016.txt, whose notice reads:
 
     Copyright © 1991-2022 Unicode, Inc. All rights reserved.
     Distributed under the Terms of Use in https://www.unicode.org/copyright.html.

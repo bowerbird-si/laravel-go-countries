@@ -18,8 +18,8 @@ func headCommit(dir string) (string, error) {
 
 // gitEnv is the environment the generator runs Git in: the process's own without any of Git's
 // variables, GIT_DIR and GIT_WORK_TREE included, which would name another repository than the one
-// given, and without Git's system and global configuration, so that the checkout's own is the only
-// one Git reads.
+// given, and without Git's system and global configuration, so Git reads the checkout's own
+// configuration and any files it includes.
 func gitEnv() []string {
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, v := range os.Environ() {

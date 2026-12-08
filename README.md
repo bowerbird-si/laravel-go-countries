@@ -1,7 +1,7 @@
 # laravel-go-countries
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-countries/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-countries/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![Go reference](https://img.shields.io/badge/pkg.go.dev-reference-blue?style=flat&logo=go)](https://pkg.go.dev/github.com/bowerbird-si/laravel-go-countries) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/go-countries/) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%209%2C386%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT AND ODbL-1.0](https://img.shields.io/badge/licence-MIT%20AND%20ODbL--1.0-blue?style=flat)](#status-and-licence)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-countries/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-countries/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![Go reference](https://img.shields.io/badge/pkg.go.dev-reference-blue?style=flat&logo=go)](https://pkg.go.dev/github.com/bowerbird-si/laravel-go-countries) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/go-countries/) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%209%2C386%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT AND ODbL-1.0 AND Unicode-DFS-2016](https://img.shields.io/badge/licence-MIT%20AND%20ODbL--1.0%20AND%20Unicode--DFS--2016-blue?style=flat)](#status-and-licence)
 <!-- /kit:badges -->
 
 Go port of [`rinvex/countries`](https://github.com/rinvex/countries): country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules.
@@ -73,7 +73,8 @@ Codes and queries:
   `ErrInvalidOperator`, where PHP silently compares with `=`. A path longer than 512 bytes or 32
   segments, dots included, gives `ErrInvalidPath`; PHP has no limit. `WherePath` takes string
   segments only: PHP's key array can hold other values, such as a `null` that ends the walk of the
-  path there, while a `*` before it still collapses what the wildcard found. A JSON number beyond
+  path there. An earlier wildcard collapses the results only if another `*` follows, as in
+  `['currency', '*', null, '*']` but not `['currency', '*', null]`. A JSON number beyond
   the range of a double, such as `1e309`, is `ErrInvalidValue`; PHP's `json_decode` reads it as
   `INF`.
 - **An unknown code is an error for the assets too.** `flags.SVG`, `geojson.Lookup` and
@@ -92,29 +93,32 @@ Where PHP throws a `TypeError` or `ValueError`:
   through and throws from a later getter.
 - **Areas are a `float64`.** `Area()` returns the area of Monaco, the US Minor Outlying Islands and
   the Vatican, which PHP's `?int` getter throws on, and returns any area as a `float64`: an integer
-  beyond 2^53 loses precision there, where PHP returns every integer exactly. `Get("geo.area")`
+  beyond 2^53 can lose precision there, where PHP returns every integer exactly. `Get("geo.area")`
   returns the data's exact value.
 - **Codes the data holds as the integer 0** (EDGAR, ITU, FIFA, MARC and the international prefix of a
   few countries) are an empty string, as is any number where a string getter throws in PHP.
 - **Kosovo's missing dialling lengths** are 0 and an empty list.
 - **The Maldives' own record holds `false` for its data-protection regime.** `DataProtection()` returns
   an empty string; PHP's untyped getter returns the boolean.
-- **A country code of another byte length than two** gives no time zones; PHP throws a `ValueError`.
-  A two-byte code that is no country gives none in both.
+- **A country code of another byte length than two** gives no time zones, where PHP throws a
+  `ValueError`. The exceptions are `""` and `"0"`, for which the port returns `nil` and PHP returns
+  `null`. Both return an empty list for an unknown two-byte code.
 
 Values that don't change:
 
 - **No setter.** A `Country` never changes. `New` builds one from a whole record and keeps the
   constructor's check; `With(key, value)` returns a copy with one attribute set, and reports
   `ErrMissingAttributes` for a value that empties a mandatory attribute, where PHP's `set()` stores
-  anything.
+  anything. Each `With` copies the top-level record. Use `New` with all the attributes when
+  building a record with many keys.
 - **Typed getters.** After `With` gives an attribute another shape, a getter returns its zero value
-  for it: `TLDs()` gives nothing for a map and leaves out an element that is not a text,
+  for it: `TLDs()` gives `nil` for a map, where PHP returns the map intact. It leaves out
+  any element that is not a string.
   `UsesPostalCode()`, `Landlocked()` and `EUMember()` give `Unknown` for a value that is not a bool,
   `AR5()` and `DataProtection()` give an empty string for a value that is not a text. PHP's
-  `?string` and `?array` getters throw a `TypeError` there, and its untyped getters return the
-  value as it is. The map getters keep a list keyed by its index and read each element as their
-  type: `Languages()` gives an empty string for a language that is not a text, and `Currencies()`
+  `?string` and `?array` getters throw a `TypeError` when their declared types reject the value.
+  Its untyped getters return the value as it is. The map getters keep a list keyed by its index
+  and read each element as their type: `Languages()` gives an empty string for a language that is not a text, and `Currencies()`
   a currency with the key as its code for one that is not a record. `TranslationIn()` returns a
   native name the application set as something that is not a record as it holds it, with empty
   names, where PHP's `getTranslation()` throws a `TypeError`. The shipped data always has the
@@ -170,7 +174,7 @@ standard library alone.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-120 tests · 9,386 PHP fixtures · 8 fuzz targets (counted by `kit readme`)
+125 tests · 9,386 PHP fixtures · 8 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
@@ -204,7 +208,7 @@ unchanged. Those files come from:
 ## Status and licence
 
 <!-- kit:licence -->
-Licence: `MIT AND ODbL-1.0`. The [MIT licence](LICENSE) covers the code. See [NOTICE](NOTICE) and [LICENSES/](LICENSES/) for bundled data.
+Licence: `MIT AND ODbL-1.0 AND Unicode-DFS-2016`. The [MIT licence](LICENSE) covers the code. See [NOTICE](NOTICE) and [LICENSES/](LICENSES/) for bundled data.
 <!-- /kit:licence -->
 
 Maintenance status: active. The embedded data files keep the terms of their sources. The country

@@ -49,7 +49,8 @@ func (c Currency) Name() string { return c.name }
 // Numeric returns the ISO 4217 numeric code as an int64, such as 978; write it as %03d for the
 // three digits of the standard. It is the data's integer, the same on every architecture. PHP
 // returns the data's value as it finds it: an integer for most currencies, and a zero-padded
-// string such as "036" for BOB, BTN and AUD. The JSON keeps that spelling.
+// string such as "036" for BOB, BTN and AUD. The JSON keeps that spelling. An invalid or out-of-range numeric string
+// gives zero.
 func (c Currency) Numeric() int64 { return c.numericValue }
 
 // MinorUnit returns the number of decimal digits of the minor unit, such as 2 for cents, as an
@@ -118,7 +119,9 @@ func currencyFrom(code string, details any) Currency {
 	case int64:
 		c.numericValue = n
 	case string:
-		c.numericValue, _ = strconv.ParseInt(n, 10, 64)
+		if parsed, err := strconv.ParseInt(n, 10, 64); err == nil {
+			c.numericValue = parsed
+		}
 		c.numericText = n
 	}
 	c.minorValue, _ = entryValue(obj, "iso_4217_minor_unit").(int64)
@@ -195,11 +198,12 @@ func CurrencyCodes() []string {
 // "Eur". An unknown code gives an error that errors.Is reports as ErrInvalidCurrency. Go-only: PHP
 // has currencies(), the list, and no lookup by code.
 func LookupCurrency(code string) (Currency, error) {
-	loadCurrencies()
+	// Resolve the code (including PHP-style case expansions) before loading the records.
 	i, ok := codetable.CurrencyIndex(code)
 	if !ok {
 		return Currency{}, fmt.Errorf("%w: %q", ErrInvalidCurrency, countrycode.Clip(code))
 	}
+	loadCurrencies()
 	return currencyList[i], nil
 }
 

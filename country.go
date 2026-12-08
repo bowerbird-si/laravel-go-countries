@@ -379,6 +379,9 @@ func (c Country) array(key string) any {
 //
 // The copy must pass the check New makes, or the result is ErrMissingAttributes. A value that is
 // not JSON data gives ErrInvalidValue.
+//
+// Each call copies the entire top-level record. Adding many keys in successive calls takes
+// quadratic work. Use New with all the attributes to build the record in one pass.
 func (c Country) With(key string, value any) (Country, error) {
 	v, err := attr.FromGo(value)
 	if err != nil {

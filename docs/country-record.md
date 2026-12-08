@@ -137,14 +137,18 @@ A key that is missing or set to `null` gives `(nil, false)`; a `null` found insi
 `With(key, value)` returns a copy with one attribute set, as PHP's `set($key, $value)`, which changes the
 object in place. The key is taken literally: `"geo"` replaces all of the geography, while `"geo.area"`
 adds an attribute named `geo.area` that `Get("geo.area")` and the getters, such as `Geo().Area()`, find
-before the area inside `geo`. `Area()` is a `float64`, which returns Monaco's fraction where PHP's
-getter throws and loses precision beyond 2^53; `Get("geo.area")` returns the data's exact value.
+before the area inside `geo`. `Area()` returns a `float64`, so it can return a fraction where PHP's
+getter throws. Integers beyond 2^53 can lose precision in the conversion.
+Use `Get("geo.area")` for the data's exact value.
 
 ```go
 moved, err := eg.With("capital", "Alexandria")
 eg.Capital()    // "Cairo"
 moved.Capital() // "Alexandria"
 ```
+
+Each call to `With` copies the top-level record. Successive calls that add many keys take quadratic
+work. Pass all the attributes to `New` to build the record in one pass.
 
 The copy must still hold the six attributes every country needs (the common, official, native and
 native official names, and the alpha-2 and alpha-3 codes), or `With` returns `ErrMissingAttributes`. A

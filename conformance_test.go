@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"regexp"
@@ -1264,18 +1265,56 @@ func TestConformanceCountryRuntimeLists(t *testing.T) {
 func checkAsset(t *testing.T, name string, digest any, load func() ([]byte, error)) {
 	t.Helper()
 	data, err := load()
-	want := text(digest)
-	if want == "" {
+	if err := compareAssetDigest(name, digest, data, err); err != nil {
+		t.Error(err)
+	}
+}
+
+func compareAssetDigest(name string, digest any, data []byte, err error) error {
+	if digest == nil {
 		if !errors.Is(err, countries.ErrInvalidCountry) {
-			t.Errorf("%s: %v; want ErrInvalidCountry, where PHP returns null", name, err)
+			return fmt.Errorf("%s: %v; want ErrInvalidCountry, where PHP returns null", name, err)
 		}
-		return
+		return nil
+	}
+	want, ok := digest.(string)
+	if !ok {
+		return fmt.Errorf("%s: fixture digest is %T, want a string or null", name, digest)
 	}
 	if err != nil {
-		t.Errorf("%s: %v", name, err)
-		return
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	if got := sha256Hex(data); got != want {
-		t.Errorf("%s hashes to %s, PHP's file to %s", name, got, want)
+		return fmt.Errorf("%s hashes to %s, PHP's file to %s", name, got, want)
+	}
+	return nil
+}
+
+func TestCompareAssetDigest(t *testing.T) {
+	data := []byte("asset")
+	missing := countries.ErrInvalidCountry
+	for _, test := range []struct {
+		name   string
+		digest any
+		err    error
+		want   string
+	}{
+		{"matches", sha256Hex(data), nil, ""},
+		{"missing", nil, missing, ""},
+		{"null for a present asset", nil, nil, "want ErrInvalidCountry"},
+		{"bool for a missing asset", false, missing, "fixture digest is bool"},
+		{"empty string for a missing asset", "", missing, missing.Error()},
+		{"wrong digest", sha256Hex(nil), nil, "hashes to"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := compareAssetDigest(test.name, test.digest, data, test.err)
+			if test.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("compareAssetDigest = %v, want an error containing %q", err, test.want)
+			}
+		})
 	}
 }

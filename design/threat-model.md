@@ -11,10 +11,10 @@ module. There is no network access, no file system access at run time, no config
 logging. `internal/gen` writes the data files from the pinned upstream release: it refuses a
 directory that is not a Git checkout at the pinned commit, and reads each file from that commit's
 objects with Git's replacement objects disabled, never from a working tree. It trusts the checkout's
-own Git metadata, the `git` executable and, as any process does, the environment it runs in. What
-it does not take from that environment is Git's own variables and any configuration outside the
-checkout: Git runs without any `GIT_*` variable of the process and without system or global
-configuration, so an inherited `GIT_DIR` selects no other repository. The time zone and locale
+own Git metadata, including local configuration and any files it selects through `include.path`,
+as well as the `git` executable and the process environment. Git receives no inherited `GIT_*`
+variables and loads no system or global Git configuration, so an inherited `GIT_DIR` cannot select
+another repository. The time zone and locale
 tables come from the shared PHP fixtures, `timezones_locales.json` and the getter sweep, which
 `scripts/kit parity sync` copies and CI checks against their owner's commit. The conformance tests
 compare the digests of the embedded files with what PHP read.
@@ -49,8 +49,11 @@ a dotted path a segment at a time and never splits it. `Where` reads its value a
 each element of an array included, then compares every record of the long list with it. A
 `json.Number` is read by JSON's grammar, where `strconv` also reads `NaN`, `Inf`, `+1` and `01`.
 The constant is larger for some shapes: a document of 65,536 small numbers, 133 KB of JSON, takes
-6.6 MB and 21 ms to decode, and a query with three wildcards 1.2 MB and 1 to 2 ms on the shipped
-data. The limits above bound both.
+6.6 MB to decode. A query with multiple wildcards can still produce a large result, but it does not
+build intermediate lists during traversal.
+
+Each `With` copies the top-level record. Successive single-key additions take quadratic work as the
+record grows. Use `New` to build the record with all its keys in one pass.
 
 Malformed UTF-8 and an unpaired surrogate in a JSON string are accepted and replaced with U+FFFD,
 as `encoding/json` does. They are neither an error nor a path into another file.
@@ -61,7 +64,7 @@ as `encoding/json` does. They are neither an error nor a path into another file.
 | --- | --- | --- |
 | A large or deep value costs unbounded time or memory | the limits above | `TestParseLimitsAndErrors`, `TestFromGoHasOneBudget`, `TestErrorsClipLongValues`, `FuzzParse` |
 | A record with very many keys costs time in proportion to the square of their number | `attr.Object` keeps an index from 32 keys on, and so do the maps `Languages`, `Currencies`, `NativeNames` and `Translations` build | `TestLargeObjectsStayQuick`: 65,536 keys in well under 2 s; `TestWideAttributesStayFast` |
-| A `Where` path or value makes the package work once per record on the same text | 512 bytes and 32 segments, the bytes before the path is split, for `Where` and `WherePath` alike; the value is read once for all the records, each element of an array included | `TestWhereReadsJSONAsPHPDecodesIt`, `TestWhereReadsItsValueOnce`, `FuzzWhere`, `FuzzWherePath` |
+| A `Where` path or value makes the package work once per record on the same text | 512 bytes and 32 segments, the bytes before the path is split, for `Where` and `WherePath` alike; the value is read once for all the records, each element of an array included | `TestAddPathBytes`, `TestWhereReadsJSONAsPHPDecodesIt`, `TestWhereReadsItsValueOnce`, `FuzzWhere`, `FuzzWherePath` |
 | A code is used as a file path, as PHP's loader does | every code is looked up in a fixed table, and a file is named by the table's own spelling only: `Translations()` too, for a record the application built itself | `TestTraversalInputsAreNotFound`, `TestLookupIgnoresCase`, `FuzzLookup` |
 | A caller changes the shared data for everyone | lists and maps returned by getters are copies; `With` returns a copy | `TestReturnedValuesAreCopies`, `TestWithCopies` |
 | A data race under concurrent use | the caches are `sync.Once` and `atomic.Pointer`; the suite runs with `-race` | `TestConcurrentUse` |

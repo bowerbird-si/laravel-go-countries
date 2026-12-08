@@ -7,8 +7,8 @@ import "slices"
 // zones, and a record coded "us" gives none. A country without time zones gives an empty slice; a
 // country without an ISO alpha-2 code ("" or "0") gives nil, as PHP returns null.
 //
-// PHP throws a ValueError for a code that is not two letters long; Timezones gives an empty
-// slice for it. The names are a snapshot of the PHP environment the shared fixtures were
+// Except for "" and "0", PHP throws a ValueError for a code that is not two bytes long;
+// Timezones gives an empty slice for it. The names are a snapshot of the PHP environment the shared fixtures were
 // generated in (zones_gen.go names it), so they change when the fixtures are regenerated, not
 // with the host's zoneinfo. Load them with time.LoadLocation as the application needs them.
 func (c Country) Timezones() []string { return c.zones(countryTimezones) }

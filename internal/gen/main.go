@@ -357,7 +357,7 @@ func zoneTable(fixtures string, codes []string) ([]byte, error) {
 	source := fmt.Sprintf("the design vector in the shared PHP fixtures (testdata/conformance/timezones_locales.json):\n"+
 		"// every time zone with its country, and the locales of every region ICU knows, as %s %s listed them on\n"+
 		"// PHP %s with ICU %s and tzdata %s. The tables match the fixtures' own getter sweep for all %d countries.\n"+
-		"// ICU data: Copyright (c) 1991-2022 Unicode, Inc.; the licence is LICENSES/Unicode-ICU.txt at the module root.\n"+
+		"// ICU data: Copyright (c) 1991-2022 Unicode, Inc.; the licence is LICENSES/Unicode-DFS-2016.txt at the module root.\n"+
 		"// Time zone data: public domain (https://www.iana.org/time-zones).\n//\n%s",
 		upstreamPackage, upstreamVersion, manifest.PHP, manifest.ICU, tzdata, len(codes), commentLines(string(origin)))
 	out := &bytes.Buffer{}

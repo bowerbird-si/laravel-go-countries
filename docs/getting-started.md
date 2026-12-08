@@ -74,8 +74,8 @@ MIT) and [mledoze/countries](https://github.com/mledoze/countries) (GeoJSON boun
 translations, under the Open Database License 1.0 and the Database Contents License 1.0). The SVG
 flags come with the upstream package, which is released under the MIT License;
 mledoze/countries, which the upstream credits for them, says they are not licensed under the
-ODbL. The time zone and locale tables come from the IANA Time Zone Database and ICU. The
-repository's `NOTICE` file has the licence notices.
+ODbL. The time zone names come from the IANA Time Zone Database, and the ICU 72.1 locale data is
+under Unicode-DFS-2016. See [NOTICE](../NOTICE) for the bundled data's licence notices.
 
 Each file is compressed on its own and decompressed the first time it is read. There is no file system
 access, no network access and no configuration. A new release of the data comes with a new release of the

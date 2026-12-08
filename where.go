@@ -60,10 +60,11 @@ func WherePath(segments []string, operator string, value any) ([]Country, error)
 		if i > 0 {
 			size++ // the dot before the segment
 		}
-		if len(segment) > maxPathBytes-size {
+		var ok bool
+		size, ok = addPathBytes(size, len(segment))
+		if !ok {
 			return nil, fmt.Errorf("%w: more than %d bytes", ErrInvalidPath, maxPathBytes)
 		}
-		size += len(segment)
 	}
 	if !slices.Contains(operators, operator) {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidOperator, strconv.Quote(attr.Clip(operator)))
@@ -83,6 +84,14 @@ func WherePath(segments []string, operator string, value any) ([]Country, error)
 	return out, nil
 }
 
+// addPathBytes checks the remaining budget before adding. used includes the current dot, if any.
+func addPathBytes(used, segmentBytes int) (int, bool) {
+	if segmentBytes > maxPathBytes-used {
+		return 0, false
+	}
+	return used + segmentBytes, true
+}
+
 var operators = []string{"=", "==", "!=", "<>", "<", ">", "<=", ">=", "===", "!=="}
 
 // loaderGet is CountryLoader::get(): the value of target at segments, where "*" plucks the rest of
@@ -95,19 +104,20 @@ func loaderGet(target any, segments []string) any {
 // loaderLookup is loaderGet that also reports whether the path exists: a wildcard over a scalar, or
 // a segment that no array holds, is not found, while a null that an array holds is.
 func loaderLookup(target any, segments []string) (any, bool) {
-	for len(segments) > 0 {
-		segment := segments[0]
-		segments = segments[1:]
-		if segment == "*" {
-			if !attr.IsArray(target) {
-				return nil, false
-			}
-			result := pluck(target, segments)
-			if slices.Contains(segments, "*") {
-				return collapse(result), true
-			}
-			return result, true
-		}
+	first := slices.Index(segments, "*")
+	if first < 0 {
+		return literalLookup(target, segments)
+	}
+	array, found := literalLookup(target, segments[:first])
+	if !found || !attr.IsArray(array) {
+		return nil, false
+	}
+	return collapse([]any{}, array, segments[first+1:]), true
+}
+
+// literalLookup walks a path prefix with no wildcards.
+func literalLookup(target any, segments []string) (any, bool) {
+	for _, segment := range segments {
 		v, ok := attr.Has(target, segment)
 		if !ok {
 			return nil, false
@@ -117,28 +127,28 @@ func loaderLookup(target any, segments []string) (any, bool) {
 	return target, true
 }
 
-// pluck is CountryLoader::pluck(): the rest of the path read from every element of array.
-func pluck(array any, segments []string) []any {
-	results := []any{}
-	attr.Each(array, func(_ string, item any) bool {
-		results = append(results, loaderGet(item, segments))
-		return true
-	})
-	return results
-}
-
-// collapse is CountryLoader::collapse() for what pluck() hands it: PHP's array_merge over lists,
-// which joins them. A value that is not an array is skipped, as there.
-func collapse(lists []any) any {
-	values := []any{}
-	for _, item := range lists {
-		if !attr.IsArray(item) {
-			continue
-		}
-		attr.Each(item, func(_ string, value any) bool {
-			values = append(values, value)
+// collapse plucks the rest of the path from an array. With another wildcard it appends the
+// lists from that wildcard directly, sharing the output buffer instead of materializing
+// intermediate lists. Like PHP's collapse(), it skips a branch that does not reach an array.
+func collapse(values []any, array any, segments []string) []any {
+	// Noncanonical path keys cannot reach collapse: the Go API accepts strings only.
+	// In PHP a null segment can end the path before the next wildcard and hand a map
+	// to array_merge. Here every branch that reaches the next wildcard produces a list.
+	next := slices.Index(segments, "*")
+	if next < 0 {
+		attr.Each(array, func(_ string, value any) bool {
+			item, _ := literalLookup(value, segments)
+			values = append(values, item) // a missing leaf contributes null
 			return true
 		})
+		return values
 	}
+	attr.Each(array, func(_ string, value any) bool {
+		item, found := literalLookup(value, segments[:next])
+		if found && attr.IsArray(item) {
+			values = collapse(values, item, segments[next+1:])
+		}
+		return true
+	})
 	return values
 }
