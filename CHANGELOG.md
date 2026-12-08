@@ -76,6 +76,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   PHP's `getTranslation()` throws.
 - The cookbook's checkout recipe looked the codes up after its rules had failed. It shows the
   failures and stops, as the example CI runs does.
+- The integer getters narrowed the data's integer to the machine's `int`: on a 32-bit architecture
+  `Extra().GeonameID()` gave 0 for 4294967296 and 1 for 4294967297, where PHP returns the value.
+  They return an `int64` now, the same on every architecture.
 
 ### Changed
 

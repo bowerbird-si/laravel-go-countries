@@ -28,8 +28,9 @@ without regard to case and falls back to the first currency, as PHP does; use `C
 when a fallback would be wrong.
 
 `Currency` is a small comparable value; `IsZero()` reports "no currency", which a country such as
-Antarctica gives. `Numeric()` is an integer: format it with `%03d` for the standard's three digits. The
-data holds a few numeric codes as zero-padded strings, `"036"` for the Australian dollar, and the JSON
+Antarctica gives. `Numeric()` is an `int64`, the data's integer, the same on every architecture, and
+so is `MinorUnit()`: format the numeric code with `%03d` for the standard's three digits. The data
+holds a few numeric codes as zero-padded strings, `"036"` for the Australian dollar, and the JSON
 keeps that spelling, as PHP's array does.
 
 On a record from `Shortlist()` the currency has its code and nothing else.

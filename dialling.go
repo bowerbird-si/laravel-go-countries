@@ -36,26 +36,27 @@ func (d Dialling) CallingCodes() []string { return attr.Strings(d.c.raw("diallin
 // getNationalPrefix().
 func (d Dialling) NationalPrefix() string { return d.text("national_prefix") }
 
-// NationalNumberLength returns the length of a national phone number. PHP:
-// getNationalNumberLength(), which throws a TypeError when the data has null, as it has for XK.
-func (d Dialling) NationalNumberLength() int { return d.firstLength("national_number_lengths") }
+// NationalNumberLength returns the length of a national phone number, as an int64: the data's
+// integer, the same on every architecture. PHP: getNationalNumberLength(), which throws a
+// TypeError when the data has null, as it has for XK.
+func (d Dialling) NationalNumberLength() int64 { return d.firstLength("national_number_lengths") }
 
-// NationalNumberLengths returns every length a national phone number can have. PHP:
-// getNationalNumberLengths().
-func (d Dialling) NationalNumberLengths() []int {
+// NationalNumberLengths returns every length a national phone number can have, each an int64, the
+// data's integer. PHP: getNationalNumberLengths().
+func (d Dialling) NationalNumberLengths() []int64 {
 	return attr.Ints(d.c.raw("dialling.national_number_lengths"))
 }
 
-// NationalDestinationCodeLength returns the length of an area code. PHP:
-// getNationalDestinationCodeLength(), which throws a TypeError when the data has null, as it has
-// for XK.
-func (d Dialling) NationalDestinationCodeLength() int {
+// NationalDestinationCodeLength returns the length of an area code, as an int64: the data's
+// integer, the same on every architecture. PHP: getNationalDestinationCodeLength(), which throws a
+// TypeError when the data has null, as it has for XK.
+func (d Dialling) NationalDestinationCodeLength() int64 {
 	return d.firstLength("national_destination_code_lengths")
 }
 
-// NationalDestinationCodeLengths returns every length an area code can have. PHP:
+// NationalDestinationCodeLengths returns every length an area code can have, each an int64. PHP:
 // getnationaldestinationcodelengths(), whose name is all lower case there.
-func (d Dialling) NationalDestinationCodeLengths() []int {
+func (d Dialling) NationalDestinationCodeLengths() []int64 {
 	return attr.Ints(d.c.raw("dialling.national_destination_code_lengths"))
 }
 
@@ -66,7 +67,7 @@ func (d Dialling) InternationalPrefix() string { return d.text("international_pr
 
 // firstLength is PHP's current(get("dialling.{$key}", [])) ?: null: the first length, or 0 when
 // there is none or the data has null, where PHP throws a TypeError.
-func (d Dialling) firstLength(key string) int {
+func (d Dialling) firstLength(key string) int64 {
 	if v, ok := attr.First(d.c.array("dialling." + key)); ok && phpcmp.Truthy(v) {
 		if n, ok := attr.Int(v); ok {
 			return n

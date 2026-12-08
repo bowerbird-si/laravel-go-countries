@@ -234,10 +234,11 @@ func String(v any) (string, bool) {
 	return s, ok
 }
 
-// Int returns v as an int when it is an int64.
-func Int(v any) (int, bool) {
+// Int returns v as an integer when it is an int64: the data's integer, given whole on every
+// architecture, never narrowed to the machine's int, where a value past 32 bits would wrap.
+func Int(v any) (int64, bool) {
 	i, ok := v.(int64)
-	return int(i), ok
+	return i, ok
 }
 
 // Float returns v as a float when it is an int64 or a float64.
@@ -267,17 +268,17 @@ func Strings(v any) []string {
 	return out
 }
 
-// Ints returns the list v as ints; elements that are not ints are left out. A value that is not a
-// list gives nil, and an empty list an empty, non-nil slice.
-func Ints(v any) []int {
+// Ints returns the list v as integers; elements that are not integers are left out. A value that
+// is not a list gives nil, and an empty list an empty, non-nil slice.
+func Ints(v any) []int64 {
 	list, ok := v.([]any)
 	if !ok {
 		return nil
 	}
-	out := make([]int, 0, len(list))
+	out := make([]int64, 0, len(list))
 	for _, item := range list {
 		if i, ok := item.(int64); ok {
-			out = append(out, int(i))
+			out = append(out, i)
 		}
 	}
 	return out

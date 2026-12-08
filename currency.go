@@ -24,10 +24,8 @@ type Currency struct {
 	present      bool // a record or a code was read; the zero value has none
 	code         string
 	name         string
-	numeric      int        // for Numeric()
-	numericValue int64      // the numeric code as the data holds it, for the JSON, whole on every architecture
-	minor        int        // for MinorUnit()
-	minorValue   int64      // the minor unit as the data holds it, for the JSON
+	numericValue int64      // the numeric code as the data holds it, for Numeric() and the JSON
+	minorValue   int64      // the minor unit as the data holds it, for MinorUnit() and the JSON
 	detailed     bool       // the four ISO 4217 fields were read
 	order        [4]uint8   // where each of them stands in the record: code, numeric, name, minor unit
 	numericText  string     // the numeric code as the data spells it, when that is a zero-padded string
@@ -48,15 +46,15 @@ func (c Currency) IsZero() bool { return c == Currency{} }
 // Name returns the currency's name, such as "Euro": PHP's iso_4217_name.
 func (c Currency) Name() string { return c.name }
 
-// Numeric returns the ISO 4217 numeric code as an integer, such as 978; write it as %03d for the
-// three digits of the standard. PHP returns the data's value as it finds it: an integer for most
-// currencies, and a zero-padded string such as "036" for BOB, BTN and AUD. The JSON keeps that
-// spelling.
-func (c Currency) Numeric() int { return c.numeric }
+// Numeric returns the ISO 4217 numeric code as an int64, such as 978; write it as %03d for the
+// three digits of the standard. It is the data's integer, the same on every architecture. PHP
+// returns the data's value as it finds it: an integer for most currencies, and a zero-padded
+// string such as "036" for BOB, BTN and AUD. The JSON keeps that spelling.
+func (c Currency) Numeric() int64 { return c.numericValue }
 
-// MinorUnit returns the number of decimal digits of the minor unit, such as 2 for cents: PHP's
-// iso_4217_minor_unit.
-func (c Currency) MinorUnit() int { return c.minor }
+// MinorUnit returns the number of decimal digits of the minor unit, such as 2 for cents, as an
+// int64: PHP's iso_4217_minor_unit.
+func (c Currency) MinorUnit() int64 { return c.minorValue }
 
 // The four ISO 4217 fields, in the order the struct keeps them.
 var currencyFields = [4]string{"iso_4217_code", "iso_4217_numeric", "iso_4217_name", "iso_4217_minor_unit"}
@@ -118,15 +116,12 @@ func currencyFrom(code string, details any) Currency {
 	c.name = asString(entryValue(obj, "iso_4217_name"))
 	switch n := entryValue(obj, "iso_4217_numeric").(type) {
 	case int64:
-		c.numericValue, c.numeric = n, int(n)
+		c.numericValue = n
 	case string:
-		v, _ := strconv.ParseInt(n, 10, 64)
-		c.numericValue, c.numeric = v, int(v)
+		c.numericValue, _ = strconv.ParseInt(n, 10, 64)
 		c.numericText = n
 	}
-	if n, ok := entryValue(obj, "iso_4217_minor_unit").(int64); ok {
-		c.minorValue, c.minor = n, int(n)
-	}
+	c.minorValue, _ = entryValue(obj, "iso_4217_minor_unit").(int64)
 	if order, usual := usualRecord(obj); usual {
 		c.detailed, c.order = true, order
 	} else {

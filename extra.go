@@ -8,11 +8,12 @@ import (
 
 // Extra is the rest of a country's data: the codes assigned by other organizations and a few
 // classifications. The zero value returns what a country without the value returns. PHP has one
-// getter per field, and getExtra() returns the whole array.
+// getter per field, and getExtra() returns the whole array. The integer getters return an int64:
+// the data's integer, the same on every architecture.
 type Extra struct{ c Country }
 
 // GeonameID returns the GeoNames feature ID. PHP: getGeonameid().
-func (e Extra) GeonameID() int { return e.number("geonameid") }
+func (e Extra) GeonameID() int64 { return e.number("geonameid") }
 
 // EDGAR returns the code of the SEC's EDGAR system, such as "H2". PHP: getEdgar(), which throws a
 // TypeError for the 46 countries where the data holds the integer 0 in place of a code.
@@ -40,7 +41,7 @@ func (e Extra) FIFA() string { return e.text("fifa") }
 func (e Extra) FIPS() string { return e.text("fips") }
 
 // GAUL returns the code of the FAO's Global Administrative Unit Layers. PHP: getGaul().
-func (e Extra) GAUL() int { return e.number("gaul") }
+func (e Extra) GAUL() int64 { return e.number("gaul") }
 
 // IOC returns the code assigned by the International Olympic Committee, such as "EGY". PHP: getIoc().
 func (e Extra) IOC() string { return e.text("ioc") }
@@ -49,13 +50,13 @@ func (e Extra) IOC() string { return e.text("ioc") }
 func (e Extra) COWC() string { return e.text("cowc") }
 
 // COWN returns the number code of the Correlates of War project. PHP: getCown().
-func (e Extra) COWN() int { return e.number("cown") }
+func (e Extra) COWN() int64 { return e.number("cown") }
 
 // FAO returns the code of the Food and Agriculture Organization. PHP: getFao().
-func (e Extra) FAO() int { return e.number("fao") }
+func (e Extra) FAO() int64 { return e.number("fao") }
 
 // IMF returns the code of the International Monetary Fund. PHP: getImf().
-func (e Extra) IMF() int { return e.number("imf") }
+func (e Extra) IMF() int64 { return e.number("imf") }
 
 // AR5 returns the region of the IPCC's Fifth Assessment Report, such as "MAF". PHP: getAr5().
 func (e Extra) AR5() string { return e.text("ar5") }
@@ -137,7 +138,7 @@ func (e Extra) text(key string) string { return e.c.text("extra." + key) }
 
 // number is a PHP getter declared as ?int: the integer, or 0 when the data holds null, nothing or
 // another type.
-func (e Extra) number(key string) int {
+func (e Extra) number(key string) int64 {
 	n, _ := attr.Int(e.c.raw("extra." + key))
 	return n
 }

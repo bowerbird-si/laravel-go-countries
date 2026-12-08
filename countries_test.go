@@ -137,12 +137,12 @@ func TestEgyptMatchesTheUpstreamDocumentation(t *testing.T) {
 		{"calling code", eg.Dialling().CallingCode(), "20"},
 		{"calling codes", eg.Dialling().CallingCodes(), []string{"20"}},
 		{"national prefix", eg.Dialling().NationalPrefix(), "0"},
-		{"national number length", eg.Dialling().NationalNumberLength(), 9},
-		{"national number lengths", eg.Dialling().NationalNumberLengths(), []int{9}},
-		{"destination code length", eg.Dialling().NationalDestinationCodeLength(), 2},
-		{"destination code lengths", eg.Dialling().NationalDestinationCodeLengths(), []int{2}},
+		{"national number length", eg.Dialling().NationalNumberLength(), int64(9)},
+		{"national number lengths", eg.Dialling().NationalNumberLengths(), []int64{9}},
+		{"destination code length", eg.Dialling().NationalDestinationCodeLength(), int64(2)},
+		{"destination code lengths", eg.Dialling().NationalDestinationCodeLengths(), []int64{2}},
 		{"international prefix", eg.Dialling().InternationalPrefix(), "00"},
-		{"geoname id", eg.Extra().GeonameID(), 357994},
+		{"geoname id", eg.Extra().GeonameID(), int64(357994)},
 		{"edgar", eg.Extra().EDGAR(), "H2"},
 		{"itu", eg.Extra().ITU(), "EGY"},
 		{"marc", eg.Extra().MARC(), "ua"},
@@ -150,12 +150,12 @@ func TestEgyptMatchesTheUpstreamDocumentation(t *testing.T) {
 		{"ds", eg.Extra().DS(), "ET"},
 		{"fifa", eg.Extra().FIFA(), "EGY"},
 		{"fips", eg.Extra().FIPS(), "EG"},
-		{"gaul", eg.Extra().GAUL(), 40765},
+		{"gaul", eg.Extra().GAUL(), int64(40765)},
 		{"ioc", eg.Extra().IOC(), "EGY"},
 		{"cowc", eg.Extra().COWC(), "EGY"},
-		{"cown", eg.Extra().COWN(), 651},
-		{"fao", eg.Extra().FAO(), 59},
-		{"imf", eg.Extra().IMF(), 469},
+		{"cown", eg.Extra().COWN(), int64(651)},
+		{"fao", eg.Extra().FAO(), int64(59)},
+		{"imf", eg.Extra().IMF(), int64(469)},
 		{"ar5", eg.Extra().AR5(), "MAF"},
 		{"address format", eg.Extra().AddressFormat(), "{{recipient}}\n{{street}}\n{{postalcode}} {{city}}\n{{country}}"},
 		{"eu member", eg.Extra().EUMember(), countries.Unknown},
@@ -164,8 +164,8 @@ func TestEgyptMatchesTheUpstreamDocumentation(t *testing.T) {
 		{"emoji", eg.Emoji(), "🇪🇬"},
 		{"currency code", eg.Currency().Code(), "EGP"},
 		{"currency name", eg.Currency().Name(), "Egyptian Pound"},
-		{"currency numeric", eg.Currency().Numeric(), 818},
-		{"currency minor unit", eg.Currency().MinorUnit(), 2},
+		{"currency numeric", eg.Currency().Numeric(), int64(818)},
+		{"currency minor unit", eg.Currency().MinorUnit(), int64(2)},
 		{"currencies", eg.Currencies().Keys(), []string{"EGP"}},
 		{"timezones", eg.Timezones(), []string{"Africa/Cairo"}},
 		{"locales", eg.Locales(), []string{"ar_EG"}},
@@ -386,6 +386,59 @@ func TestAListIndexPastTheListIsNotFound(t *testing.T) {
 	}
 	if found, err := countries.Where("dialling.calling_code.0", "=", "20"); err != nil || len(found) != 1 || found[0].Alpha2() != "EG" {
 		t.Errorf("Where(dialling.calling_code.0 = 20) found %d countries, %v; want Egypt", len(found), err)
+	}
+}
+
+// The integer getters give the data's integer whole, as an int64, on every architecture: a value
+// past 32 bits, which the shipped data never has, is not narrowed to the machine's int, where it
+// would wrap on a 32-bit one. PHP returns these values from its getters. The assignments fail to
+// compile if a getter goes back to int.
+func TestIntGettersKeepTheDataWhole(t *testing.T) {
+	var (
+		_ int64   = countries.Extra{}.GeonameID()
+		_ int64   = countries.Extra{}.GAUL()
+		_ int64   = countries.Extra{}.COWN()
+		_ int64   = countries.Extra{}.FAO()
+		_ int64   = countries.Extra{}.IMF()
+		_ int64   = countries.Dialling{}.NationalNumberLength()
+		_ []int64 = countries.Dialling{}.NationalNumberLengths()
+		_ int64   = countries.Dialling{}.NationalDestinationCodeLength()
+		_ []int64 = countries.Dialling{}.NationalDestinationCodeLengths()
+		_ int64   = countries.Currency{}.Numeric()
+		_ int64   = countries.Currency{}.MinorUnit()
+	)
+	eg := egypt(t)
+	w := func(key string, value any) countries.Country {
+		t.Helper()
+		set, err := eg.With(key, value)
+		if err != nil {
+			t.Fatalf("With(%s): %v", key, err)
+		}
+		return set
+	}
+	for _, c := range []struct {
+		name string
+		got  int64
+		want int64
+	}{
+		{"GeonameID", w("extra.geonameid", int64(4294967296)).Extra().GeonameID(), 4294967296},
+		{"NationalNumberLength", w("dialling.national_number_lengths", []any{int64(4294967297)}).Dialling().NationalNumberLength(), 4294967297},
+		{"NationalDestinationCodeLength", w("dialling.national_destination_code_lengths", []any{int64(4294967298)}).Dialling().NationalDestinationCodeLength(), 4294967298},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s of a value past 32 bits = %d, want %d", c.name, c.got, c.want)
+		}
+	}
+	if got := w("dialling.national_number_lengths", []any{int64(4294967297)}).Dialling().NationalNumberLengths(); !slices.Equal(got, []int64{4294967297}) {
+		t.Errorf("NationalNumberLengths of a value past 32 bits = %v", got)
+	}
+	cur := w("currency", map[string]any{"XXX": map[string]any{"iso_4217_code": "XXX", "iso_4217_numeric": int64(4294967299), "iso_4217_name": "None", "iso_4217_minor_unit": int64(4294967300)}}).Currency()
+	if cur.Numeric() != 4294967299 || cur.MinorUnit() != 4294967300 {
+		t.Errorf("Numeric and MinorUnit of values past 32 bits = %d, %d; want 4294967299 and 4294967300", cur.Numeric(), cur.MinorUnit())
+	}
+	// The JSON keeps the record's order, and a Go map's keys are sorted when the record is built.
+	if b, _ := json.Marshal(cur); string(b) != `{"iso_4217_code":"XXX","iso_4217_minor_unit":4294967300,"iso_4217_name":"None","iso_4217_numeric":4294967299}` {
+		t.Errorf("the JSON of that currency = %s", b)
 	}
 }
 

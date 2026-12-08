@@ -193,6 +193,23 @@ func TestListIndexDoesNotWrap(t *testing.T) {
 	}
 }
 
+// Int and Ints give the data's integer whole, as an int64, on every architecture: a value past
+// 32 bits is never narrowed to the machine's int, where it would wrap on a 32-bit one.
+func TestIntKeepsTheDataWhole(t *testing.T) {
+	if v, ok := Int(int64(4294967297)); !ok || v != 4294967297 {
+		t.Errorf("Int(int64(4294967297)) = %d, %v; want 4294967297", v, ok)
+	}
+	if _, ok := Int(1.5); ok {
+		t.Error("Int(1.5) reports an integer")
+	}
+	if got := Ints([]any{int64(1), int64(4294967298), "x", nil}); len(got) != 2 || got[0] != 1 || got[1] != 4294967298 {
+		t.Errorf("Ints = %v, want [1 4294967298]", got)
+	}
+	if Ints("x") != nil || Ints([]any{}) == nil || len(Ints([]any{})) != 0 {
+		t.Error("Ints of a value that is not a list gives nil, and of an empty list an empty slice")
+	}
+}
+
 func TestToGoAndFromGo(t *testing.T) {
 	obj, err := Parse([]byte(`{"a":[1,2],"b":{"c":"d"}}`))
 	if err != nil {

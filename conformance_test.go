@@ -594,16 +594,16 @@ func longlistCurrencies(t *testing.T, php *attr.Object) {
 			t.Errorf("LookupCurrency(%s) JSON = %s, PHP %s", code, got, php)
 		}
 		record := fixtures.Object(t, details)
-		numeric := 0 // PHP's data spells the numeric code as an integer here, and as a zero-padded text elsewhere
+		numeric := int64(0) // PHP's data spells the numeric code as an integer here, and as a zero-padded text elsewhere
 		switch n := fixtures.Get(record, "iso_4217_numeric").(type) {
 		case int64:
-			numeric = int(n)
+			numeric = n
 		case string:
 			parsed, err := strconv.Atoi(n)
 			if err != nil {
 				t.Errorf("currency %s: PHP spells iso_4217_numeric as %q, which is no number", code, n)
 			}
-			numeric = parsed
+			numeric = int64(parsed)
 		default:
 			t.Errorf("currency %s: PHP spells iso_4217_numeric as %#v, neither an integer nor a text", code, n)
 		}
@@ -619,7 +619,7 @@ func longlistCurrencies(t *testing.T, php *attr.Object) {
 		if !isInt {
 			t.Errorf("currency %s: PHP spells iso_4217_minor_unit as %#v, not an integer", code, fixtures.Get(record, "iso_4217_minor_unit"))
 		}
-		if currency.Code() != code || currency.Name() != name || currency.Numeric() != numeric || currency.MinorUnit() != int(minor) {
+		if currency.Code() != code || currency.Name() != name || currency.Numeric() != numeric || currency.MinorUnit() != minor {
 			t.Errorf("LookupCurrency(%s) gives %q %d %q %d; PHP %s", code, currency.Code(), currency.Numeric(), currency.Name(), currency.MinorUnit(), fixtures.Show(details))
 		}
 		// Currencies() holds that same value: a Currency compares by all it holds.
