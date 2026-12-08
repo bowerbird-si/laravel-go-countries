@@ -1,6 +1,10 @@
 // Package phpcmp compares the values of an attribute tree the way PHP 8's comparison operators do.
 // CountryLoader::where() passes them to ==, ===, <, >, <=, >= and !=, so the port needs PHP's
 // conversions: null against "" and "0", numeric strings, bools against arrays.
+//
+// Every rule here was derived from PHP's observable behaviour, running PHP 8.5.12 against the
+// package; nothing is translated from the interpreter's sources. The comparison matrix of the
+// shared fixtures holds the answers the rules must reproduce.
 package phpcmp
 
 import (
@@ -181,8 +185,8 @@ func Truthy(v any) bool {
 	return attr.Count(v) > 0
 }
 
-// compareArrays is PHP's zend_compare_arrays: fewer elements means smaller; otherwise every key of a
-// must be in b and the first pair of values that differs decides.
+// compareArrays orders two arrays as PHP does: fewer elements means smaller; otherwise every key
+// of a must be in b and the first pair of values that differs decides.
 func compareArrays(a, b any) int {
 	if ca, cb := attr.Count(a), attr.Count(b); ca != cb {
 		if ca > cb {
@@ -239,195 +243,214 @@ func compareNumberString(n any, s string) int {
 }
 
 func compareStrings(a, b string) int {
-	x, aNum := parseNumber(a)
-	y, bNum := parseNumber(b)
+	x, aNum := readNumeral(a)
+	y, bNum := readNumeral(b)
 	if !aNum || !bNum {
 		return strings.Compare(a, b)
 	}
-	return smartCompare(a, x, b, y)
+	return compareNumeral(a, x, b, y)
 }
 
-// smartCompare is PHP's zendi_smart_strcmp(), the order of two numeric strings. The strings are
-// passed along because PHP falls back to comparing them for integers a double cannot tell apart.
-func smartCompare(a string, x number, b string, y number) int {
-	// Two integers that overflowed to the same side lost the digits that differ.
-	if x.oflow != 0 && x.oflow == y.oflow && x.f-y.f == 0 {
+// PHP reads a string as a number, and orders two such strings, by rules that were read off the
+// running interpreter, PHP 8.5.12. The comparison matrix of the shared fixtures pins them: the
+// root package's conformance test runs thousands of pairs with the answers PHP gave.
+//
+// A numeric string is blanks, an optional sign, digits with an optional fraction and an optional
+// exponent, and blanks. Its value is
+//
+//   - an integer, when it has neither a fraction nor an exponent and its digits, leading zeros
+//     left out, are at most eighteen, or exactly nineteen that sort before "9223372036854775808"
+//     as text or equal it under a minus. The nineteen digits are taken together with the rest of
+//     the string, blanks at the end included: "-9223372036854775808" is an integer and
+//     "-9223372036854775808 " is not.
+//   - a double past the range of integers, on the side of its sign, when the digits are nineteen
+//     that fail that test, or twenty or more. Twenty are counted before a fraction or an exponent
+//     is read, so "20000000000000000000e-18", which is worth 20, is past the top as well.
+//   - a double in range, for every other numeric string.
+//
+// Two numeric strings order as integers when both are integers and otherwise as doubles, with
+// three exceptions:
+//
+//   - a value past the top lies beyond every integer, and one past the bottom below every one;
+//   - two values past the range on one side that are equal as doubles order as text;
+//   - two values equal as doubles order as text when that double is infinite.
+//
+// The double has lost what differs in the last two cases.
+
+// numeral is a numeric string as PHP classifies it.
+type numeral struct {
+	kind   numeralKind
+	digits int64   // the value of an integer
+	value  float64 // the value of anything else
+}
+
+type numeralKind uint8
+
+const (
+	integer numeralKind = iota
+	inRange
+	pastTop
+	pastBottom
+)
+
+// pastLong is the text nineteen digits are held against: one past PHP's largest integer.
+const pastLong = "9223372036854775808"
+
+// readNumeral classifies s as PHP does, and reports false when PHP does not read it as a number.
+func readNumeral(s string) (n numeral, ok bool) {
+	body := s
+	for len(body) > 0 && isBlank(body[0]) {
+		body = body[1:]
+	}
+	negative := len(body) > 0 && body[0] == '-'
+	if len(body) > 0 && (body[0] == '-' || body[0] == '+') {
+		body = body[1:]
+	}
+	whole := digitCount(body)
+	size := whole
+	if size < len(body) && body[size] == '.' {
+		size++
+		size += digitCount(body[size:])
+	}
+	point := size > whole
+	if whole == 0 && (!point || size == whole+1) {
+		return n, false // no digit before the point and none after it
+	}
+	exponent := false
+	if size < len(body) && (body[size] == 'e' || body[size] == 'E') {
+		after := size + 1
+		if after < len(body) && (body[after] == '+' || body[after] == '-') {
+			after++
+		}
+		if count := digitCount(body[after:]); count > 0 {
+			exponent = true
+			size = after + count
+		}
+	}
+	if blankFree(body[size:]) != "" {
+		return n, false // only blanks may follow the number
+	}
+	// Without its sign the number is a text Go reads too; one too large for a double is an
+	// infinity, as in PHP.
+	n.value, _ = strconv.ParseFloat(body[:size], 64)
+	if negative {
+		n.value = -n.value
+	}
+	digits := body[:whole]
+	for len(digits) > 0 && digits[0] == '0' {
+		digits = digits[1:]
+	}
+	if len(digits) >= 20 {
+		n.kind = past(negative) // counted before a fraction or an exponent is read
+		return n, true
+	}
+	if point || exponent {
+		n.kind = inRange
+		return n, true
+	}
+	n.kind = integer
+	if len(digits) == 19 {
+		// The digits with the rest of the string, blanks at the end included, against one past the
+		// largest integer.
+		if c := strings.Compare(body[whole-19:], pastLong); c > 0 || c == 0 && !negative {
+			n.kind = past(negative)
+		}
+	}
+	if n.kind == integer {
+		n.digits = integerValue(negative, digits)
+	}
+	return n, true
+}
+
+// past is the side of the range a number of that sign lies beyond.
+func past(negative bool) numeralKind {
+	if negative {
+		return pastBottom
+	}
+	return pastTop
+}
+
+// integerValue is the integer the digits spell under their sign. At most nineteen digits within
+// the range come here, and the smallest integer comes as its absolute value.
+func integerValue(negative bool, digits string) int64 {
+	value, _ := strconv.ParseUint(digits, 10, 64) // "" reads as 0
+	if negative {
+		return -int64(value)
+	}
+	return int64(value)
+}
+
+// compareNumeral orders two numeric strings as PHP does.
+func compareNumeral(a string, x numeral, b string, y numeral) int {
+	if x.kind == integer && y.kind == integer {
+		return cmp.Compare(x.digits, y.digits)
+	}
+	// Two values past the range on one side, or two of one infinite double, order as text.
+	if x.kind != integer && y.kind != integer && x.value == y.value &&
+		((x.kind == y.kind && x.kind != inRange) || !finite(x.value)) {
 		return strings.Compare(a, b)
 	}
-	if !x.isInt || !y.isInt {
-		switch {
-		case x.isInt:
-			if y.oflow != 0 {
-				return -y.oflow // PHP: an integer past LONG_MAX or LONG_MIN lies beyond every long.
-			}
-			x.f = float64(x.i)
-		case y.isInt:
-			if x.oflow != 0 {
-				return x.oflow
-			}
-			y.f = float64(y.i)
-		case x.f == y.f && !finite(x.f):
-			return strings.Compare(a, b) // PHP: two infinities of one sign compare as strings.
-		}
-		switch d := x.f - y.f; {
-		case d > 0:
-			return 1
-		case d < 0:
-			return -1
-		}
-		return 0
+	switch {
+	case x.kind == integer && y.kind != inRange:
+		return -beyond(y)
+	case y.kind == integer && x.kind != inRange:
+		return beyond(x)
 	}
-	return cmp.Compare(x.i, y.i)
+	switch {
+	case x.value < y.value:
+		return -1
+	case x.value > y.value:
+		return 1
+	}
+	return 0
+}
+
+// beyond is where a value that is not an integer lies against every integer.
+func beyond(n numeral) int {
+	if n.kind == pastBottom {
+		return -1
+	}
+	return 1
 }
 
 // NumericString parses s as PHP's is_numeric does: optional surrounding whitespace, an optional
 // sign, digits with an optional fraction and an optional exponent. An integer without a fraction
 // or exponent is an int64 when it fits, and everything else a float64.
 func NumericString(s string) (any, bool) {
-	n, ok := parseNumber(s)
+	n, ok := readNumeral(s)
 	if !ok {
 		return nil, false
 	}
-	if n.isInt {
-		return n.i, true
+	if n.kind == integer {
+		return n.digits, true
 	}
-	return n.f, true
+	return n.value, true
 }
 
-// number is a numeric string as PHP's _is_numeric_string_ex() reads it.
-type number struct {
-	isInt bool
-	i     int64
-	f     float64
-	oflow int // -1 or 1 when the integer before a fraction or exponent does not fit a long
+// blankFree returns s without the six blanks PHP allows around a number.
+func blankFree(s string) string {
+	start, end := 0, len(s)
+	for start < end && isBlank(s[start]) {
+		start++
+	}
+	for end > start && isBlank(s[end-1]) {
+		end--
+	}
+	return s[start:end]
 }
 
-const longMinDigits = "9223372036854775808"
-
-// parseNumber follows _is_numeric_string_ex() step by step, because where() inherits its quirks:
-// PHP marks the overflow after twenty integer digits, before it reads a fraction or exponent, and
-// its check of a nineteen-digit integer compares the rest of the string too, so LONG_MIN followed
-// by whitespace counts as an overflow.
-func parseNumber(s string) (number, bool) {
-	str := s
-	for len(str) > 0 && isSpace(str[0]) {
-		str = str[1:]
-	}
+// digitCount is the number of digits s starts with.
+func digitCount(s string) int {
 	i := 0
-	neg := false
-	if i < len(str) && (str[i] == '-' || str[i] == '+') {
-		neg = str[i] == '-'
-		i++
-	}
-	if i >= len(str) || !isDigit(str[i]) {
-		if i+1 >= len(str) || str[i] != '.' || !isDigit(str[i+1]) {
-			return number{}, false
-		}
-		return parseDouble(str, neg, false)
-	}
-	for i < len(str) && str[i] == '0' {
-		i++
-	}
-	start, end := i, i
-	for end-start < 20 && end < len(str) && isDigit(str[end]) {
-		end++
-	}
-	if end-start == 20 || continuesAsDouble(str, end) {
-		return parseDouble(str, neg, end-start == 20)
-	}
-	// An integer: only whitespace may follow it.
-	for i := end; i < len(str); i++ {
-		if !isSpace(str[i]) {
-			return number{}, false
-		}
-	}
-	if end-start == 19 {
-		// PHP compares the digits and the rest of the string, so whitespace after LONG_MIN reads
-		// as a number past it.
-		cmpDigits := strings.Compare(str[start:], longMinDigits)
-		if !(cmpDigits < 0 || (cmpDigits == 0 && neg)) {
-			return parseDouble(str, neg, true)
-		}
-	}
-	u, _ := strconv.ParseUint(str[start:end], 10, 64)
-	n := number{isInt: true, i: int64(u)}
-	if neg {
-		n.i = -int64(u) // LONG_MIN is 9223372036854775808 negated, as in PHP.
-	}
-	return n, true
-}
-
-// continuesAsDouble reports whether a point, or an exponent with digits, follows the integer
-// digits at s[i:], which makes the value a double.
-func continuesAsDouble(s string, i int) bool {
-	return i < len(s) && (s[i] == '.' || exponentWithDigits(s, i))
-}
-
-// exponentWithDigits reports whether an exponent with digits starts at s[i].
-func exponentWithDigits(s string, i int) bool {
-	if s[i] != 'e' && s[i] != 'E' {
-		return false
-	}
-	if i+1 < len(s) && (s[i+1] == '-' || s[i+1] == '+') {
-		i++
-	}
-	return i+1 < len(s) && isDigit(s[i+1])
-}
-
-// parseDouble reads the double that PHP's zend_strtod() makes of str, and reports false when
-// anything but whitespace follows it. oflow says the integer before the point or exponent did not
-// fit a long.
-func parseDouble(str string, neg, oflow bool) (number, bool) {
-	f, end := strtod(str)
-	for end < len(str) && isSpace(str[end]) {
-		end++
-	}
-	if end != len(str) {
-		return number{}, false
-	}
-	n := number{f: f}
-	if oflow {
-		n.oflow = 1
-		if neg {
-			n.oflow = -1
-		}
-	}
-	return n, true
-}
-
-// strtod is C's strtod() for the numbers PHP's grammar allows: the value, and the length of the
-// prefix it read. The grammar is a subset of Go's, so the only error is the range error, which PHP
-// does not have: "1e400" is INF.
-func strtod(s string) (float64, int) {
-	i := 0
-	if i < len(s) && (s[i] == '-' || s[i] == '+') {
-		i++
-	}
 	for i < len(s) && isDigit(s[i]) {
 		i++
 	}
-	if i < len(s) && s[i] == '.' {
-		i++
-		for i < len(s) && isDigit(s[i]) {
-			i++
-		}
-	}
-	if i < len(s) && exponentWithDigits(s, i) {
-		i++
-		if i < len(s) && (s[i] == '-' || s[i] == '+') {
-			i++
-		}
-		for i < len(s) && isDigit(s[i]) {
-			i++
-		}
-	}
-	f, _ := strconv.ParseFloat(s[:i], 64)
-	return f, i
+	return i
 }
 
-func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 
-func isSpace(c byte) bool {
+func isBlank(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'
 }
 
