@@ -962,8 +962,9 @@ func TestConformanceCountryByCode(t *testing.T) {
 }
 
 // byCodeExpect is PHP's answer where the port's shape differs from a value: no string for a null, and
-// the answer of the diverged row countries.country.getters_on_reshaped_attributes. It fails for a
-// value of another type than it expects, so that a conversion cannot hide a mismatch.
+// the one element of country-tld-on-a-map that the diverged row
+// countries.country.getters_on_reshaped_attributes records. It fails for a value of another type or
+// shape than the fixture says, so that a conversion cannot hide a mismatch.
 func byCodeExpect(t *testing.T, id string, value any) any {
 	t.Helper()
 	switch id {
@@ -973,14 +974,24 @@ func byCodeExpect(t *testing.T, id string, value any) any {
 			t.Fatalf("%s: PHP answered %#v where the port gives a list; no diverged row records it", id, value)
 		}
 		for i, item := range list {
-			list[i] = stringOrNull(t, id, item)
+			converted, ok := stringOrNull(item)
+			if !ok {
+				t.Fatalf("%s: PHP answered %#v where the port gives a string; no diverged row records it", id, item)
+			}
+			list[i] = converted
 		}
 		return list
 	case "country-language-shortlist-shape":
-		return stringOrNull(t, id, value)
+		converted, ok := stringOrNull(value)
+		if !ok {
+			t.Fatalf("%s: PHP answered %#v where the port gives a string; no diverged row records it", id, value)
+		}
+		return converted
 	case "country-tld-on-a-map":
-		// TLDs is a list of strings, so it gives none for a map the application set, where PHP
-		// returns the map itself.
+		// PHP's getTlds() returns the map the application set, where TLDs, a list of strings, gives
+		// none. The rest of the answer is held to what the fixture says, so the substitution covers
+		// that one element and nothing else.
+		fixtures.Equal(t, value, fixtures.Tree(t, []byte(`[".test", {"first": ".test"}]`)), id)
 		return []any{".test", nil}
 	}
 	if value == nil {
@@ -990,16 +1001,31 @@ func byCodeExpect(t *testing.T, id string, value any) any {
 }
 
 // stringOrNull is what a string getter gives for PHP's value: the value for a string, an empty
-// string for a null, and a failure for anything else, which no diverged row records.
-func stringOrNull(t *testing.T, id string, value any) any {
-	t.Helper()
+// string for a null, and false for anything else, which no diverged row records.
+func stringOrNull(value any) (any, bool) {
 	if value == nil {
-		return ""
+		return "", true
 	}
-	if _, ok := value.(string); !ok {
-		t.Fatalf("%s: PHP answered %#v where the port gives a string; no diverged row records it", id, value)
+	if _, ok := value.(string); ok {
+		return value, true
 	}
-	return value
+	return nil, false
+}
+
+// A string getter's conversion takes a string and a null, and refuses a value of another type, for
+// which no diverged row records what the port gives.
+func TestStringOrNullRefusesAnotherType(t *testing.T) {
+	for _, v := range []any{int64(42), false, []any{"x"}} {
+		if got, ok := stringOrNull(v); ok {
+			t.Errorf("stringOrNull(%#v) = %#v, true; want it refused", v, got)
+		}
+	}
+	if got, ok := stringOrNull(nil); !ok || got != "" {
+		t.Errorf("stringOrNull(nil) = %#v, %v; want an empty string", got, ok)
+	}
+	if got, ok := stringOrNull("x"); !ok || got != "x" {
+		t.Errorf("stringOrNull(%q) = %#v, %v; want the string", "x", got, ok)
+	}
 }
 
 // modified is a fresh country with attributes changed as PHP's set() stores them, pairs of a key and

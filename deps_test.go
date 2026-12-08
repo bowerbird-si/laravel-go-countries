@@ -22,7 +22,7 @@ func TestPackagesKeepTheirDependencies(t *testing.T) {
 		}
 		for _, dep := range strings.Fields(string(out)) {
 			own := dep == module || strings.HasPrefix(dep, module+"/")
-			framework := strings.HasPrefix(dep, "go.laravel.com")
+			framework := dep == "go.laravel.com" || strings.HasPrefix(dep, "go.laravel.com/")
 			if !own && !(framework && pkg == "countryrule") {
 				t.Errorf("the %s package depends on %s", pkg, dep)
 			}
