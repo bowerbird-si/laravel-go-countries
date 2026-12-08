@@ -96,6 +96,6 @@ _, err := countries.Where("capital", "LIKE", "Cairo")
   typos.
 - A path longer than the limit gives `ErrInvalidPath`: more than 512 bytes with its dots, or more
   than 32 segments, for `Where` and `WherePath` alike.
-- A value that isn't JSON data, such as a channel or a function, gives `ErrInvalidValue`.
+- A value that isn't JSON data, such as a channel or a function, gives `ErrInvalidValue`, and so does a JSON number beyond the range of a double, such as `1e309`. PHP's `json_decode` reads that number as `INF`.
 
 Next: [Currencies](currencies.md).

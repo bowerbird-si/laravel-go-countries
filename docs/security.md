@@ -21,11 +21,11 @@ The answers are computed from data embedded in the module or from the applicatio
 | JSON text: a document for `json.Unmarshal` into a `Country`, the value of `Where`, or `json.RawMessage` inside a Go value | 16 MiB in one call | `ErrInvalidValue` |
 | Nesting, in JSON and in a Go value | 64 levels | `ErrInvalidValue` |
 | A Go value for `New` or `With`, and any JSON document | 1,048,576 values created or reserved in one call, a slice's elements before it is copied | `ErrInvalidValue` |
-| A `Where` path, dots included | 512 bytes and 32 segments | `ErrInvalidPath` |
+| A `Where` path, dots included | 512 bytes and 32 segments, checked before the path is split | `ErrInvalidPath` |
 
 The 16 MiB limit is the package's own parser's. `encoding/json` reads a whole document before it hands a `Country` to the package, so a limit on a request's size belongs where the request arrives. Malformed UTF-8 and unpaired surrogates in JSON strings are replaced with U+FFFD, as `encoding/json` does.
 
-Building a record costs time in proportion to its size: an object keeps an index of its keys from 32 on, so a document with tens of thousands of keys decodes in milliseconds. The limits and that index have tests, and the fuzz targets below ran against them.
+Building a record costs time in proportion to its size, up to one ordering of its keys: an object keeps an index of its keys from 32 on, `FromGo` orders a Go map's keys once, and `Translations()` orders the languages once. A document with tens of thousands of keys decodes in milliseconds. The limits are for one call: a record built through many `With` calls grows by what one call accepts, each time. The limits and the index have tests, and the fuzz targets below ran against them.
 
 ## What the package enforces
 
@@ -34,7 +34,7 @@ Building a record costs time in proportion to its size: an object keeps an index
 - The caches are safe for concurrent use, and the tests run with the race detector.
 - The embedded files are generated from the pinned upstream release, and a test compares each one's SHA-256 with what PHP read.
 
-The fuzz targets are `FuzzParse` in `internal/attr` for the JSON decoder, and `FuzzUnmarshalJSON`, `FuzzRecord`, `FuzzWhere`, `FuzzWherePath`, `FuzzLookup` and `FuzzRule` in the packages that take the input. `FuzzWhere` and `FuzzWherePath` also hold every country `Where` returns to the comparison itself, and to the ones it leaves out. Their seed corpora are committed under `testdata/fuzz/`. Run one for a minute with, for example:
+The fuzz targets are `FuzzParse` in `internal/attr` for the JSON decoder, and `FuzzUnmarshalJSON`, `FuzzRecord`, `FuzzWhere`, `FuzzWherePath`, `FuzzLookup` and `FuzzRule` in the packages that take the input. `FuzzWhere` and `FuzzWherePath` also hold every country `Where` returns to the comparison itself, and to the ones it leaves out. Their seeds are in the test files, and the first targets' corpora are also committed under `testdata/fuzz/`. Run one for a minute with, for example:
 
 ```sh
 go test -run '^$' -fuzz '^FuzzWhere$' -fuzztime 60s .

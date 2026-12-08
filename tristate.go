@@ -41,7 +41,7 @@ func (t Tristate) String() string {
 	return ""
 }
 
-// MarshalJSON writes true, false or null.
+// MarshalJSON writes true, false or null. Go-only: encoding/json calls it.
 func (t Tristate) MarshalJSON() ([]byte, error) {
 	switch t {
 	case True:

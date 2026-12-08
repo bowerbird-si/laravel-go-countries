@@ -167,15 +167,17 @@ Most code ports line by line. These differences matter while you port:
 - **Codes only.** PHP builds a file path from the code given to `country()`; `Lookup` accepts country
   codes and nothing else.
 - **No silent `=`.** An unknown `where` operator is an error, not an equality test. A path longer than
-  512 bytes, dots included, or more than 32 segments is `ErrInvalidPath`; PHP has no limit.
+  512 bytes, dots included, or more than 32 segments is `ErrInvalidPath`; PHP has no limit. A JSON
+  number beyond the range of a double is `ErrInvalidValue`; PHP reads it as `INF`.
 - **No `TypeError`s.** Where PHP's declared return type rejects the data, the port returns a value: the
   fractional area of Monaco, the US Minor Outlying Islands and the Vatican; an empty string for codes the
   data holds as the integer 0 (EDGAR, ITU, FIFA, MARC, the international prefix); 0 and an empty list for
   Kosovo's missing number lengths; the calling code and currency of a short-list record; an empty slice
   of time zones for a code that is not two letters.
 - **The Maldives' data protection.** Its own record holds `false`; `DataProtection()` returns `""`.
-- **Values, not objects.** `With` returns a copy; the original never changes. There is no
-  `setAttributes()`. `New` refuses a code that is not a string, which PHP passes through. Typed getters
+- **Values, not objects.** `With` returns a copy; the original never changes. There is no `set()`:
+  `With` reports `ErrMissingAttributes` for a value that empties a mandatory attribute, which PHP's
+  `set()` stores. `New` refuses a code that is not a string, which PHP passes through. Typed getters
   return nothing for an attribute that `With` gave another shape.
 - **Three-state booleans.** `UsesPostalCode()`, `Landlocked()` and `EUMember()` return a `Tristate`.
   `.True()` is PHP's answer; `.Known()` tells "not recorded" from `false`.

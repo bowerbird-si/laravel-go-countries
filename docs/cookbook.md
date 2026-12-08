@@ -24,7 +24,7 @@ The first three lines print `AF Afghanistan`, `AL Albania` and `DZ Algeria`.
 
 - `strings.Compare` orders by bytes, so a name that starts with a letter outside ASCII, such as Åland Islands, sorts after Zambia. Sort with a collator when the order must match what readers expect.
 - Store the code, not the name.
-- This is `Example_countrySelector` in `example_test.go`.
+- This is `Example_countrySelector` in `example_test.go`, which walks the first three options; CI runs it.
 
 ## A checkout form
 

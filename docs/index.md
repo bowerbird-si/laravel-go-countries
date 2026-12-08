@@ -2,7 +2,7 @@
 
 Go port of [`rinvex/countries`](https://github.com/rinvex/countries): country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules.
 
-It returns what rinvex/countries v9.1.0 returns, apart from twenty-two deliberate differences that
+It returns what rinvex/countries v9.1.0 returns, apart from twenty-three deliberate differences that
 the README lists, and is tested against fixtures that PHP generated. The data is embedded in the
 module, so there is nothing to publish, download or configure.
 

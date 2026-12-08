@@ -6,7 +6,7 @@
 
 Go port of [`rinvex/countries`](https://github.com/rinvex/countries): country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules.
 
-It returns what the PHP package returns, for every country and every getter, except for twenty-two
+It returns what the PHP package returns, for every country and every getter, except for twenty-three
 deliberate differences, and is tested against 9,386 fixtures that PHP itself generated. The data is
 embedded in the module: no files to publish, no network, no configuration.
 
@@ -54,14 +54,14 @@ Follows [rinvex/countries](https://github.com/rinvex/countries) v9.1.0 (commit `
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| full | 104 | 82 | 22 | 0 | 9,386 | 2026-12-08 |
+| full | 104 | 81 | 23 | 0 | 9,386 | 2026-12-08 |
 
 Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/laravel-go-countries/blob/main/parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
 
 ## Differences from PHP
 
-Twenty-two abilities differ on purpose. [`parity.toml`](parity.toml) gives each one's reason and tests.
+Twenty-three abilities differ on purpose. [`parity.toml`](parity.toml) gives each one's reason and tests.
 
 Codes and queries:
 
@@ -71,7 +71,8 @@ Codes and queries:
   name from the code it is given.
 - **An unknown `where` operator is an error.** `Where("capital", "LIKE", "Cairo")` gives
   `ErrInvalidOperator`, where PHP silently compares with `=`. A path longer than 512 bytes or 32
-  segments, dots included, gives `ErrInvalidPath`; PHP has no limit.
+  segments, dots included, gives `ErrInvalidPath`; PHP has no limit. A JSON number beyond the range
+  of a double, such as `1e309`, is `ErrInvalidValue`; PHP's `json_decode` reads it as `INF`.
 - **An unknown code is an error for the assets too.** `flags.SVG`, `geojson.Lookup` and
   `divisions.Lookup` report `ErrInvalidCountry`; PHP's `getFlag()`, `getGeoJson()` and
   `getDivisions()` return null.
@@ -92,13 +93,15 @@ Where PHP throws a `TypeError` or `ValueError`:
   few countries) are an empty string, as is any number where a string getter throws in PHP.
 - **Kosovo's missing dialling lengths** are 0 and an empty list.
 - **The Maldives' own record holds `false` for its data-protection regime.** `DataProtection()` returns
-  an empty string; PHP returns the boolean.
+  an empty string; PHP's untyped getter returns the boolean.
 - **A country code that is not two letters** gives no time zones; PHP throws a `ValueError`.
 
 Values that don't change:
 
-- **No `setAttributes()`.** A `Country` never changes. `New` builds one from a whole record and keeps the
-  constructor's check; `With(key, value)` returns a copy with one attribute set.
+- **No setter.** A `Country` never changes. `New` builds one from a whole record and keeps the
+  constructor's check; `With(key, value)` returns a copy with one attribute set, and reports
+  `ErrMissingAttributes` for a value that empties a mandatory attribute, where PHP's `set()` stores
+  anything.
 - **Typed getters.** After `With` gives an attribute another shape, a getter returns nothing for it
   (`TLDs()` for a map, say), where PHP returns whatever array is there. The shipped data always has
   the expected shapes.
@@ -153,7 +156,7 @@ standard library alone.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-104 tests · 9,386 PHP fixtures · 7 fuzz targets (counted by `kit readme`)
+106 tests · 9,386 PHP fixtures · 7 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

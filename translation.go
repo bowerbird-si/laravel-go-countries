@@ -35,7 +35,8 @@ func (t Translation) Official() string { return t.official }
 func (t Translation) IsZero() bool { return t.common == "" && t.official == "" && t.record == nil }
 
 // MarshalJSON writes the record the data holds: {"common":…,"official":…} for a translation of the
-// data, the record itself for a native name of another shape, and null for the zero value.
+// data, the record itself for a native name of another shape, and null for the zero value. Go-only:
+// encoding/json calls it.
 func (t Translation) MarshalJSON() ([]byte, error) {
 	if t.record != nil {
 		return attr.Marshal(t.record.value)

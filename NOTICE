@@ -40,6 +40,8 @@ Country data, regions and divisions (data/, data/countries/, divisions/data/):
     hexorx/countries at commit b90e64959c292a593c6ae933a8a986853e65c58d (27th Sep, 2016), now
     https://github.com/countries/countries. Licence: MIT. Its notice:
 
+    Copyright (c) 2012 hexorx
+
     MIT License
 
     Permission is hereby granted, free of charge, to any person obtaining

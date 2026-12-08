@@ -107,7 +107,7 @@ tests = [
 id = "countries.loader.where"
 upstream = "CountryLoader::where($key, $operator, $value), with operatorForWhere(), get(), pluck() and collapse()"
 status = "diverged"
-reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments, dots included, gives ErrInvalidPath, where PHP has no limit. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
+reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments, dots included, gives ErrInvalidPath, where PHP has no limit. A JSON number beyond the range of a double, which PHP's json_decode reads as INF, is ErrInvalidValue. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
 tests = [
     "conformance_test.go::TestConformanceWhere",
     "testdata/conformance/where.json#where-unknown-operator-falls-back-to-equality",
@@ -206,7 +206,8 @@ tests = [
 [[ability]]
 id = "countries.country.set"
 upstream = "Country::set($key, $value)"
-status = "covered"
+status = "diverged"
+reason = "PHP's set() changes the object in place and stores any value, a mandatory attribute's included. The port has no setter: With returns a copy that keeps the constructor's check, so a value that empties a mandatory attribute is ErrMissingAttributes."
 tests = [
     "conformance_test.go::TestConformanceCountryAttributes",
     "testdata/conformance/country.json#country-set-literal-dotted-key",
@@ -704,7 +705,7 @@ tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/ge
 id = "countries.country.get_data_protection_false"
 upstream = "Country::getDataProtection() on the Maldives' own record"
 status = "diverged"
-reason = "That record holds false where the long list holds null, and PHP returns it from a getter declared ?string. The port returns an empty string there, as for any other value that is not a string."
+reason = "That record holds false where the long list holds null, and PHP's getDataProtection() is untyped and returns it. The port's DataProtection() returns a string and gives an empty one there, as for any other value that is not a string."
 tests = ["conformance_test.go::TestConformanceGetters", "testdata/conformance/getters_country.jsonl#getters-country:mv"]
 
 [[ability]]
@@ -839,7 +840,7 @@ tests = ["countryrule/countryrule_test.go::TestRulesInAForm", "countryrule/larav
 id = "countries.country.getters_on_reshaped_attributes"
 upstream = "The list and map getters, such as getTlds() and getBorders(), on an attribute that set() gave another shape"
 status = "diverged"
-reason = "PHP's `?array` getters return whatever array the attribute holds. The port's are typed: a list getter such as TLDs gives no domains for a map, and a map getter gives none for a non-empty list. The shipped data always has the declared shape, so this shows only after With."
+reason = "PHP's `?array` getters return whatever array the attribute holds. The port's are typed: a list getter such as TLDs gives no domains for a map, and a string getter gives an empty string for a scalar, where PHP throws a TypeError. The map getters keep a list as it is, keyed by its index. The shipped data always has the declared shape, so this shows only after With."
 tests = ["conformance_test.go::TestConformanceCountryByCode", "testdata/conformance/country.json#country-tld-on-a-map"]
 
 [[ability]]

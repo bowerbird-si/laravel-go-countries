@@ -109,7 +109,7 @@ func (s Set) All() iter.Seq2[string, Division] {
 }
 
 // MarshalJSON writes the divisions as the upstream file has them: an object keyed by code, or an
-// array for Iceland and Panama. An empty Set writes null.
+// array for Iceland and Panama. An empty Set writes null. Go-only: encoding/json calls it.
 func (s Set) MarshalJSON() ([]byte, error) {
 	if s.raw == nil {
 		return []byte("null"), nil

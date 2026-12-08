@@ -111,7 +111,7 @@ type VATRates struct {
 func (v VATRates) IsZero() bool { return v.record == nil }
 
 // MarshalJSON writes the record the data holds: standard, reduced, super_reduced and parking as the
-// upstream has them, and null when there are no rates.
+// upstream has them, and null when there are no rates. Go-only: encoding/json calls it.
 func (v VATRates) MarshalJSON() ([]byte, error) {
 	if v.record == nil {
 		return []byte("null"), nil
