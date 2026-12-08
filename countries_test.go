@@ -369,6 +369,26 @@ func TestGet(t *testing.T) {
 	}
 }
 
+// A list's index is read without wrapping, on every architecture: a key whose digits would wrap a
+// 32-bit int into another element's index names no element, from Get and from Where.
+func TestAListIndexPastTheListIsNotFound(t *testing.T) {
+	eg := egypt(t)
+	for _, key := range []string{"2147483648", "4294967296", "4294967298", "99999999999999999999"} {
+		if v, ok := eg.Get("alt_spellings." + key); ok {
+			t.Errorf("Get(alt_spellings.%s) found %#v", key, v)
+		}
+		if found, err := countries.Where("dialling.calling_code."+key, "=", "20"); err != nil || len(found) != 0 {
+			t.Errorf("Where(dialling.calling_code.%s = 20) found %d countries, %v; want none", key, len(found), err)
+		}
+	}
+	if v, ok := eg.Get("alt_spellings.0"); !ok || v != eg.AltSpellings()[0] {
+		t.Errorf("Get(alt_spellings.0) = %#v, %v; want %q", v, ok, eg.AltSpellings()[0])
+	}
+	if found, err := countries.Where("dialling.calling_code.0", "=", "20"); err != nil || len(found) != 1 || found[0].Alpha2() != "EG" {
+		t.Errorf("Where(dialling.calling_code.0 = 20) found %d countries, %v; want Egypt", len(found), err)
+	}
+}
+
 func TestNew(t *testing.T) {
 	attrs := map[string]any{
 		"name":               map[string]any{"common": "Testland", "official": "Republic of Testland", "native": map[string]any{"eng": map[string]any{"common": "Testland", "official": "Republic of Testland"}}},

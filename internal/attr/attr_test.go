@@ -141,6 +141,58 @@ func TestHasFirstAndEachOnListsAndObjects(t *testing.T) {
 	}
 }
 
+// A list's index is read without wrapping, on every architecture: a key past 2^31 - 1 names no
+// element, where its digits could wrap a 32-bit int into another element's index, and a map whose
+// keys are not 0 to n-1 stays a map. The bound is the same on a 64-bit int, so this fails here too
+// when it depends on the architecture.
+func TestListIndexDoesNotWrap(t *testing.T) {
+	list := []any{"a", "b", "c"}
+	for key, want := range map[string]any{"0": "a", "2": "c"} {
+		if v, ok := Has(list, key); !ok || v != want {
+			t.Errorf("Has(list, %q) = %#v, %v; want %q", key, v, ok, want)
+		}
+	}
+	if i, ok := listIndex("2147483646", math.MaxInt); !ok || i != 2147483646 {
+		t.Errorf("listIndex(\"2147483646\", MaxInt) = %d, %v; want 2147483646, the last key below 2^31 - 1 that fits every int", i, ok)
+	}
+	for _, key := range []string{"3", "00", "01", "+1", "1x"} {
+		if v, ok := Has(list, key); ok {
+			t.Errorf("Has(list, %q) found %#v", key, v)
+		}
+	}
+	for _, key := range []string{
+		"2147483648", "4294967295", "4294967296", "4294967298", "9223372036854775807",
+		"9223372036854775808", strings.Repeat("9", 80), "0" + strings.Repeat("0", 40) + "2",
+	} {
+		if v, ok := Has(list, key); ok {
+			t.Errorf("Has(list, %q) found %#v", key, v)
+		}
+		if i, ok := listIndex(key, math.MaxInt); ok {
+			t.Errorf("listIndex(%q, MaxInt) = %d, %v: a key past 2^31 - 1 names no element on any architecture", key, i, ok)
+		}
+	}
+	// A Go map is a list only when its keys are 0 to n-1: a key that would wrap into one of them
+	// does not make it one.
+	v, err := FromGo(map[string]any{"4294967296": "x", "0": "y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := Marshal(v); string(b) != `{"0":"y","4294967296":"x"}` {
+		t.Errorf("a map with a key past 2^31 - 1 = %s, want the map in text order", b)
+	}
+	if v, err := FromGo(map[string]any{"1": "b", "0": "a"}); err != nil {
+		t.Fatal(err)
+	} else if b, _ := Marshal(v); string(b) != `["a","b"]` {
+		t.Errorf("a map keyed 0 to n-1 = %s, want the list", b)
+	}
+	if _, ok := listIndex("1000000000000000000000000", 3); ok {
+		t.Error("a long key found an index of a list of three")
+	}
+	if _, ok := Has(list, "0x10"); ok {
+		t.Error(`Has(list, "0x10") found an element`)
+	}
+}
+
 func TestToGoAndFromGo(t *testing.T) {
 	obj, err := Parse([]byte(`{"a":[1,2],"b":{"c":"d"}}`))
 	if err != nil {

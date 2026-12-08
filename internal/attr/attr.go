@@ -286,19 +286,24 @@ func Ints(v any) []int {
 // listIndex parses key as a list index. PHP turns a decimal string into an integer key only when
 // the string is that integer's canonical form. The digits are read in place: a key that is not an
 // index costs nothing, where an error from strconv would carry a copy of the key.
+//
+// The value is checked before every step, against the length and against 2^31 - 1, the same on
+// every architecture: a long key is refused there and cannot wrap a 32-bit int into the index of
+// another element.
 func listIndex(key string, length int) (int, bool) {
-	if key == "" || len(key) > 18 {
+	if key == "" || key[0] < '0' || key[0] > '9' || length <= 0 {
 		return 0, false
 	}
 	index := 0
 	for i := 0; i < len(key); i++ {
-		if c := key[i]; c < '0' || c > '9' {
+		c := key[i]
+		// The step is taken only when its result fits in 2^31 - 1.
+		if c < '0' || c > '9' || index >= length || index > (math.MaxInt32-int(c-'0'))/10 {
 			return 0, false
-		} else {
-			index = index*10 + int(c-'0')
 		}
+		index = index*10 + int(c-'0')
 	}
-	if (len(key) > 1 && key[0] == '0') || index >= length {
+	if len(key) > 1 && key[0] == '0' || index >= length {
 		return 0, false
 	}
 	return index, true
