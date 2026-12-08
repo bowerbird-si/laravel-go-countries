@@ -6,7 +6,7 @@
 // ICU data: Copyright (c) 1991-2022 Unicode, Inc.; the licence is LICENSES/Unicode-ICU.txt at the module root.
 // Time zone data: public domain (https://www.iana.org/time-zones).
 //
-// Copied unchanged from https://github.com/bowerbird-si/laravel-rust-countries at 81356c29bfcf81966f26c8e9a98caddd685bca8a, path conformance/fixtures.
+// Copied unchanged from https://github.com/bowerbird-si/laravel-rust-countries at 1dd5ef1649fd29c058904dbb92d411d66ef4a5e4, path conformance/fixtures.
 // Written by `scripts/kit parity sync`; never edit these files.
 
 package countries

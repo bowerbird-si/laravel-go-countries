@@ -1,6 +1,7 @@
 package countries_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -280,12 +281,13 @@ func getterAnswer(t *testing.T, name string, c countries.Country) any {
 }
 
 // getterExpect is what the port must answer for the outcome PHP recorded: PHP's value as it is, or
-// the answer of a diverged row of parity.toml where PHP threw. A PHP error that no row records
-// fails the test.
+// the answer of a diverged row of parity.toml where PHP threw a TypeError. A PHP error of another
+// class, and one that no row records, fails the test.
 func getterExpect(t *testing.T, name string, res *attr.Object, c countries.Country) any {
 	t.Helper()
 	value := fixtures.Get(res, "value")
 	if fixtures.Get(res, "ok") != true {
+		phpThrewTypeError(t, name, res)
 		return phpThrewExpect(t, name, c)
 	}
 	switch {
@@ -295,12 +297,23 @@ func getterExpect(t *testing.T, name string, res *attr.Object, c countries.Count
 		digest.Set("sha256", fixtures.Get(res, "sha256"))
 		digest.Set("bytes", fixtures.Get(res, "bytes"))
 		return digest
-	case stringGetters[name] && (value == nil || value == false):
-		return "" // PHP's null, or the false of the Maldives' own record (get_data_protection_false)
+	case stringGetters[name] && value == nil:
+		return "" // PHP's null
+	case name == "getDataProtection" && value == false:
+		return "" // the false in the Maldives' own record (countries.country.get_data_protection_false)
 	case numberGetters[name] && value == nil:
 		return int64(0) // PHP's null for a country without such a length
 	}
 	return value
+}
+
+// phpThrewTypeError fails the test unless PHP recorded a TypeError. The diverged rows answer for
+// that class alone, so another error is not accepted as one of them.
+func phpThrewTypeError(t *testing.T, id string, result *attr.Object) {
+	t.Helper()
+	if class := fixtures.Get(result, "error"); class != "TypeError" {
+		t.Fatalf("PHP threw %s from %s (%s); the diverged rows answer for a TypeError only", class, id, fixtures.Get(result, "message"))
+	}
 }
 
 // phpThrewExpect is the port's answer where PHP threw a TypeError. Each one is tied to the diverged
@@ -565,6 +578,19 @@ func longlistCurrencies(t *testing.T, php *attr.Object) {
 			return true
 		}
 		fixtures.Equal(t, fixtures.JSON(t, currency), details, "currency "+code)
+		// The JSON is written from the record; the getters answer PHP's four fields, each by itself.
+		record := fixtures.Object(t, details)
+		numeric := 0 // PHP's data spells the numeric code as an integer here, and as a zero-padded text elsewhere
+		switch n := fixtures.Get(record, "iso_4217_numeric").(type) {
+		case int64:
+			numeric = int(n)
+		case string:
+			numeric, _ = strconv.Atoi(n)
+		}
+		minor, _ := fixtures.Get(record, "iso_4217_minor_unit").(int64)
+		if currency.Code() != code || currency.Name() != text(fixtures.Get(record, "iso_4217_name")) || currency.Numeric() != numeric || currency.MinorUnit() != int(minor) {
+			t.Errorf("LookupCurrency(%s) gives %q %d %q %d; PHP %s", code, currency.Code(), currency.Numeric(), currency.Name(), currency.MinorUnit(), fixtures.Show(details))
+		}
 		return true
 	})
 }
@@ -788,6 +814,7 @@ func TestConformanceCountryByCode(t *testing.T) {
 	nullNativeField := modified(t, "be", "name.native.deu.common", nil)
 	nullLiteralLanguage := modified(t, "be", "languages.fra", nil)
 	nullFirstLanguage := modified(t, "be", "languages", json.RawMessage(`{"fra": null, "deu": "German", "nld": "Dutch"}`))
+	literalLanguageKey := modified(t, "eg", "languages.ara", "literal")
 	calls := map[string]func() any{
 		"country-native-name-eg-ara":                         func() any { return eg.NativeNameIn("ara") },
 		"country-native-name-eg-upper":                       func() any { return eg.NativeNameIn("ARA") },
@@ -854,6 +881,11 @@ func TestConformanceCountryByCode(t *testing.T) {
 		"country-native-name-null-field": func() any { return []string{nullNativeField.NativeNameIn("DEU"), nullNativeField.NativeNameIn("deu")} },
 		"country-language-null-literal":  func() any { return nullLiteralLanguage.LanguageIn("FRA") },
 		"country-language-null-first":    func() any { return []string{nullFirstLanguage.LanguageIn("fra"), nullFirstLanguage.Language()} },
+		// A literal dotted key next to the map: Country::get() finds it before it walks the path.
+		"country-language-literal-key-beside-the-map": func() any {
+			literal, _ := literalLanguageKey.Get("languages.ara")
+			return []string{text(literal), literalLanguageKey.LanguageIn("ara"), literalLanguageKey.LanguageIn("ARA"), literalLanguageKey.LanguageIn("deu")}
+		},
 	}
 	for _, c := range section(t, fixtureObject(t, "country.json"), "by_code") {
 		id := text(fixtures.Get(c, "id"))
@@ -877,11 +909,13 @@ func TestConformanceCountryByCode(t *testing.T) {
 				// the port gives the code, and none for Antarctica.
 				fixtures.Equal(t, got, fixtures.Tree(t, []byte(`["20",""]`)), id)
 			case phpThrew && recorded:
+				phpThrewTypeError(t, id, result)
 				// PHP throws a TypeError from a getter declared ?string or ?array that finds another
 				// type (countries.country.get_zero_valued_codes), or from current() for a scalar
 				// (countries.loader.countries_shortlist_hydrated); the port answers its zero value.
 				fixtures.Equal(t, got, fixtures.Tree(t, []byte(threw)), id)
 			case phpThrew:
+				phpThrewTypeError(t, id, result)
 				t.Fatalf("PHP threw %v; no diverged row of parity.toml records %s", fixtures.Get(result, "error"), id)
 			default:
 				fixtures.Equal(t, got, byCodeExpect(id, value), id)
@@ -995,15 +1029,19 @@ var phpThrewByCode = map[string]string{
 func TestConformanceTranslationsAfterSet(t *testing.T) {
 	natives := func(t *testing.T, value any) countries.Country { return modified(t, "aq", "name.native", value) }
 	records := map[string]countries.Country{
-		"country-translation-native-scalar":         natives(t, "oops"),
-		"country-translation-native-list":           natives(t, json.RawMessage(`{"fra": ["test"]}`)),
-		"country-translation-native-null":           natives(t, json.RawMessage(`{"fra": null}`)),
-		"country-translations-numeric-native-key":   natives(t, json.RawMessage(`{"10": {"common": "ten", "official": "ten"}}`)),
-		"country-translations-integer-native-keys":  natives(t, json.RawMessage(`{"20": {"common": "twenty"}, "10": {"common": "ten"}, "-2": {"common": "minus two"}}`)),
-		"country-translations-integer-key-limits":   natives(t, json.RawMessage(`{"9223372036854775808": {"common": "over"}, "-9223372036854775808": {"common": "under"}, "05": {"common": "padded"}, "20": {"common": "twenty"}}`)),
-		"country-translations-native-list-of-lists": natives(t, json.RawMessage(`[{"common": "first"}, {"common": "second"}]`)),
-		"country-translation-native-names-scalar":   natives(t, "oops"),
-		"country-translations-sort-order":           natives(t, json.RawMessage(`{"20": {"common": "key 20"}, "11": {"common": "key 11"}, "9": {"common": "key 9"}, "8": {"common": "key 8"}, "7": {"common": "key 7"}, "6": {"common": "key 6"}, "5": {"common": "key 5"}, "4": {"common": "key 4"}, "3": {"common": "key 3"}, "2": {"common": "key 2"}, "10": {"common": "key 10"}, "-0": {"common": "key -0"}, "1.5": {"common": "key 1.5"}, "1e3": {"common": "key 1e3"}, "05": {"common": "key 05"}}`)),
+		"country-translation-native-scalar":          natives(t, "oops"),
+		"country-translation-native-list":            natives(t, json.RawMessage(`{"fra": ["test"]}`)),
+		"country-translation-native-null":            natives(t, json.RawMessage(`{"fra": null}`)),
+		"country-translations-numeric-native-key":    natives(t, json.RawMessage(`{"10": {"common": "ten", "official": "ten"}}`)),
+		"country-translations-integer-native-keys":   natives(t, json.RawMessage(`{"20": {"common": "twenty"}, "10": {"common": "ten"}, "-2": {"common": "minus two"}}`)),
+		"country-translations-integer-key-limits":    natives(t, json.RawMessage(`{"9223372036854775808": {"common": "over"}, "-9223372036854775808": {"common": "under"}, "05": {"common": "padded"}, "20": {"common": "twenty"}}`)),
+		"country-translations-native-list-of-lists":  natives(t, json.RawMessage(`[{"common": "first"}, {"common": "second"}]`)),
+		"country-translation-native-names-scalar":    natives(t, "oops"),
+		"country-translations-sort-order":            natives(t, json.RawMessage(`{"20": {"common": "key 20"}, "11": {"common": "key 11"}, "9": {"common": "key 9"}, "8": {"common": "key 8"}, "7": {"common": "key 7"}, "6": {"common": "key 6"}, "5": {"common": "key 5"}, "4": {"common": "key 4"}, "3": {"common": "key 3"}, "2": {"common": "key 2"}, "10": {"common": "key 10"}, "-0": {"common": "key -0"}, "1.5": {"common": "key 1.5"}, "1e3": {"common": "key 1e3"}, "05": {"common": "key 05"}}`)),
+		"country-translations-overflow-integer-keys": natives(t, json.RawMessage(`{"9223372036854775809": {"common": "higher"}, "9223372036854775808": {"common": "lower"}}`)),
+		"country-translations-circular-keys":         natives(t, json.RawMessage(`{" 10": {"common": "spaced ten"}, "!": {"common": "bang"}, "10": {"common": "ten"}}`)),
+		"country-translations-decimal-zero-key":      natives(t, json.RawMessage(`{"+0.1": {"common": "plus tenth"}, "0.": {"common": "zero point"}}`)),
+		"country-translations-tied-overflow-keys":    modified(t, "eg", "name.native", json.RawMessage(`{"9223372036854775809": {"common": "9223372036854775809"}, "9223372036854775808.0": {"common": "9223372036854775808.0"}, "9223372036854775808": {"common": "9223372036854775808"}}`)),
 	}
 	for _, c := range section(t, fixtureObject(t, "country.json"), "translations_after_set") {
 		id := text(fixtures.Get(c, "id"))
@@ -1014,6 +1052,9 @@ func TestConformanceTranslationsAfterSet(t *testing.T) {
 		result := fixtures.Object(t, fixtures.Get(c, "result"))
 		value := fixtures.Get(result, "value")
 		t.Run(id, func(t *testing.T) {
+			if fixtures.Get(result, "ok") != true {
+				phpThrewTypeError(t, id, result)
+			}
 			switch {
 			case fixtures.Get(result, "ok") != true && id == "country-translation-native-scalar":
 				// PHP's getNativeNames() is declared ?array and throws for a scalar, so nothing merges:
@@ -1039,6 +1080,15 @@ func TestConformanceTranslationsAfterSet(t *testing.T) {
 				want := fixtures.Object(t, value)
 				if all := fixtures.Get(want, "all"); all != nil {
 					fixtures.Equal(t, fixtures.JSON(t, country.Translations()), all, "Translations")
+					// attr.Equal ignores an object's key order, and ksort() is about that order. For keys
+					// whose comparison is no consistent order it is the port's own
+					// (countries.country.translations_circular_keys).
+					if id != "country-translations-circular-keys" && id != "country-translations-tied-overflow-keys" {
+						got, _ := attr.Marshal(fixtures.JSON(t, country.Translations()))
+						if php, _ := attr.Marshal(all); !bytes.Equal(got, php) {
+							t.Errorf("Translations keys %s, PHP %s", got, php)
+						}
+					}
 				}
 				if named := fixtures.Get(want, "named"); named != nil {
 					// Every language of the result, asked for by name.
@@ -1070,11 +1120,8 @@ func TestConformanceCountryRuntimeLists(t *testing.T) {
 		id, code := text(fixtures.Get(c, "id")), text(fixtures.Get(c, "code"))
 		t.Run(id, func(t *testing.T) {
 			eg := egypt(t)
-			country, err := eg.With("iso_3166_1_alpha2", code)
-			if errors.Is(err, countries.ErrMissingAttributes) {
-				// PHP's set() makes a country without a usable code; the port refuses to build one.
-				return
-			}
+			// PHP's set() changes the code whatever it does to the mandatory attributes.
+			country, err := countries.SetUnchecked(eg, "iso_3166_1_alpha2", code)
 			if err != nil {
 				t.Fatal(err)
 			}

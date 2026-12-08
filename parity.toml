@@ -12,13 +12,13 @@ url = "https://github.com/rinvex/countries"
 [fixtures]
 # The fixtures come from their owner, another port of the same package. `scripts/kit parity sync`
 # copies them into `path` and copies the owner's count here; the owner's ability ids are shared.
-count = 7285
-source = "github.com/bowerbird-si/laravel-rust-countries@ae742a633e10f6bcacb5664d2e1974a58919052a:conformance/fixtures"
+count = 9386
+source = "github.com/bowerbird-si/laravel-rust-countries@1dd5ef1649fd29c058904dbb92d411d66ef4a5e4:conformance/fixtures"
 path = "testdata/conformance"
 
 [parity]
 level = "full"
-verified = 2026-12-06
+verified = 2026-12-08
 
 # Test paths, in full:
 #   conformance_test.go     = the root package's conformance suite, one Test per fixture file
@@ -107,13 +107,14 @@ tests = [
 id = "countries.loader.where"
 upstream = "CountryLoader::where($key, $operator, $value), with operatorForWhere(), get(), pluck() and collapse()"
 status = "diverged"
-reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments gives ErrInvalidPath, where PHP has no limit. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
+reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments, dots included, gives ErrInvalidPath, where PHP has no limit. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
 tests = [
     "conformance_test.go::TestConformanceWhere",
     "testdata/conformance/where.json#where-unknown-operator-falls-back-to-equality",
     "testdata/conformance/where.json#where-gt-whole-geo-reordered",
     "where_internal_test.go::TestConformanceLoaderGet",
     "internal/phpcmp/comparison_test.go::TestConformanceComparison",
+    "countries_test.go::TestWhereReadsJSONAsPHPDecodesIt",
 ]
 core = true
 
@@ -305,6 +306,7 @@ tests = [
     "testdata/conformance/country.json#country-currency-named-second-of-two",
     "testdata/conformance/country.json#country-currency-literal-dotted-key",
     "countries_test.go::TestCurrencyKeepsTheRecord",
+    "countries_test.go::TestCurrencyOfWhatAnApplicationSet",
 ]
 core = true
 
@@ -361,6 +363,7 @@ tests = [
     "testdata/conformance/country.json#country-translations-ch",
     "testdata/conformance/country.json#country-translations-sort-order",
     "countries_test.go::TestTranslations",
+    "countries_test.go::TestTranslationsOfWhatAnApplicationSet",
 ]
 
 [[ability]]
@@ -838,3 +841,15 @@ upstream = "The list and map getters, such as getTlds() and getBorders(), on an 
 status = "diverged"
 reason = "PHP's `?array` getters return whatever array the attribute holds. The port's are typed: a list getter such as TLDs gives no domains for a map, and a map getter gives none for a non-empty list. The shipped data always has the declared shape, so this shows only after With."
 tests = ["conformance_test.go::TestConformanceCountryByCode", "testdata/conformance/country.json#country-tld-on-a-map"]
+
+[[ability]]
+id = "countries.country.translations_circular_keys"
+upstream = "Country::getTranslations() with native language keys whose comparison is not a consistent order"
+status = "diverged"
+reason = "PHP's ksort() orders keys with a comparison that some keys leave without a consistent order: ` 10`, `!` and `10` (renumbered to `0` by the merge) make it circular, and two integers beyond PHP's range tie with their decimal form but not with each other. PHP's order then comes from its own sort algorithm. The port holds the same names and answers every one of them the same; only which one comes first for Translation() may differ."
+tests = [
+    "conformance_test.go::TestConformanceTranslationsAfterSet",
+    "countries_test.go::TestTranslationsOfWhatAnApplicationSet",
+    "testdata/conformance/country.json#country-translations-circular-keys",
+    "testdata/conformance/country.json#country-translations-tied-overflow-keys",
+]

@@ -152,6 +152,12 @@ func generate(upstream, fixtures string) ([]output, error) {
 	if !slices.Equal(codes, shortlist.Keys()) {
 		return nil, fmt.Errorf("longlist.json and shortlist.json list different countries")
 	}
+	// A code becomes part of a path below, so it is two lowercase letters and nothing else.
+	for _, code := range codes {
+		if len(code) != 2 || code[0] < 'a' || code[0] > 'z' || code[1] < 'a' || code[1] > 'z' {
+			return nil, fmt.Errorf("%q is not a two-letter lowercase code", code)
+		}
+	}
 
 	// The core data and the assets: the upstream files byte for byte, each gzipped.
 	currencies, shortlistCurrencies := map[string]bool{}, map[string]bool{}
