@@ -1156,6 +1156,35 @@ func TestWhereReadsJSONNumbersAndItsValueOnce(t *testing.T) {
 	}
 }
 
+// Where reads its value once for all 250 records, however long it is and wherever it sits: a
+// number against numbers or against texts, a text against either, and an element of a list.
+func TestWhereReadsItsValueOnce(t *testing.T) {
+	big := strings.Repeat("9", 4096)
+	text := big + "x"
+	for _, c := range []struct {
+		name, path, operator string
+		value                any
+		limit                int64
+	}{
+		{"a number against numbers", "geo.area", ">", big, 8192},
+		{"a number against texts", "iso_3166_1_numeric", "=", big, 8192},
+		{"a text against texts", "capital", "=", text, 1024},
+		{"a text against numbers", "geo.area", ">", text, 1024},
+		{"a list of a number", "dialling.calling_code", ">", []any{big}, 8192},
+		{"a list of a text", "dialling.calling_code", ">", []any{text}, 4096},
+	} {
+		value, path, operator := c.value, c.path, c.operator
+		if bytes := testing.Benchmark(func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				_, _ = countries.Where(path, operator, value)
+			}
+		}).AllocedBytesPerOp(); bytes > c.limit {
+			t.Errorf("%s: Where allocates %d bytes per call, want at most %d: it reads the value again for every record", c.name, bytes, c.limit)
+		}
+	}
+}
+
 // A direct call of UnmarshalJSON follows JSON's grammar for the null it accepts: the four blanks
 // JSON allows, and not the wider set Go's TrimSpace takes.
 func TestUnmarshalJSONAcceptsJSONBlanksAlone(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,16 +34,20 @@ const unordered = 2
 // are incomparable are neither less nor greater whatever the operand order. A value that is
 // compared with many records goes through Prepare.
 func Match(retrieved, value any, operator string) (bool, error) {
-	return Prepare(value).Match(retrieved, operator)
+	o := Prepare(value)
+	return o.Match(retrieved, operator)
 }
 
 // Operand is a value prepared for comparison with many records, as Where compares its value with
-// every country: its text is read as a number once.
+// every country: its text is read as a number once, and so is the text of each element of an
+// array, when it is first compared.
 type Operand struct {
 	value any
 	text  numeral
 	isNum bool
-	num   any // the number the text spells, boxed once
+	num   any        // the number the text spells, boxed once
+	keys  []string   // of an array: its keys, collected on first use
+	items []*Operand // of an array: the element under each key, prepared on first use
 }
 
 // Prepare reads value for comparison with many records.
@@ -58,10 +63,35 @@ func Prepare(value any) Operand {
 }
 
 // Value returns the operand as it was given.
-func (o Operand) Value() any { return o.value }
+func (o *Operand) Value() any { return o.value }
+
+// item returns the operand for the element under key of an array operand, read on first use, and
+// nil when the operand is not an array or has no such key.
+func (o *Operand) item(key string) *Operand {
+	if o == nil || !attr.IsArray(o.value) {
+		return nil
+	}
+	if o.keys == nil {
+		attr.Each(o.value, func(key string, _ any) bool {
+			o.keys = append(o.keys, key)
+			return true
+		})
+		o.items = make([]*Operand, len(o.keys))
+	}
+	i := slices.Index(o.keys, key)
+	if i < 0 {
+		return nil
+	}
+	if o.items[i] == nil {
+		element, _ := attr.Has(o.value, key)
+		prepared := Prepare(element)
+		o.items[i] = &prepared
+	}
+	return o.items[i]
+}
 
 // Match is Match with the value prepared once.
-func (o Operand) Match(retrieved any, operator string) (bool, error) {
+func (o *Operand) Match(retrieved any, operator string) (bool, error) {
 	switch operator {
 	case "=", "==":
 		return o.Compare(retrieved) == 0, nil
@@ -86,10 +116,10 @@ func (o Operand) Match(retrieved any, operator string) (bool, error) {
 }
 
 // Compare returns -1, 0 or 1 as PHP's < and <= see a against the operand, and unordered for a NaN.
-func (o Operand) Compare(a any) int { return compareWith(a, o.value, nil, &o) }
+func (o *Operand) Compare(a any) int { return compareWith(a, o.value, nil, o) }
 
 // CompareSwapped returns the order of the operand against a: PHP's value <=> a.
-func (o Operand) CompareSwapped(a any) int { return compareWith(o.value, a, &o, nil) }
+func (o *Operand) CompareSwapped(a any) int { return compareWith(o.value, a, o, nil) }
 
 // Compare returns -1, 0 or 1 as PHP's < and <= see a and b, and unordered for a NaN. Two arrays
 // of the same size with different keys give 1: PHP calls them incomparable, and because it swaps
@@ -100,7 +130,7 @@ func Compare(a, b any) int { return compareWith(a, b, nil, nil) }
 func compareWith(a, b any, pa, pb *Operand) int {
 	aArray, bArray := attr.IsArray(a), attr.IsArray(b)
 	if aArray && bArray {
-		return compareArrays(a, b)
+		return compareArrays(a, b, pa, pb)
 	}
 	if aArray || bArray {
 		if !aArray {
@@ -226,8 +256,9 @@ func Truthy(v any) bool {
 }
 
 // compareArrays orders two arrays as PHP does: fewer elements means smaller; otherwise every key
-// of a must be in b and the first pair of values that differs decides.
-func compareArrays(a, b any) int {
+// of a must be in b and the first pair of values that differs decides. The elements are compared
+// with what was prepared for them.
+func compareArrays(a, b any, pa, pb *Operand) int {
 	if ca, cb := attr.Count(a), attr.Count(b); ca != cb {
 		if ca > cb {
 			return 1
@@ -241,7 +272,7 @@ func compareArrays(a, b any) int {
 			result = 1 // incomparable
 			return false
 		}
-		if c := Compare(va, vb); c != 0 {
+		if c := compareWith(va, vb, pa.item(key), pb.item(key)); c != 0 {
 			result = c
 			return false
 		}
@@ -308,13 +339,17 @@ func compareBytesText(b []byte, s string) int {
 }
 
 func compareText(a string, pa *Operand, b string, pb *Operand) int {
-	x, aNum := readNumeral(a)
+	var x, y numeral
+	var aNum, bNum bool
 	if pa != nil {
-		x, aNum = pa.text, pa.isNum
+		x, aNum = pa.text, pa.isNum // read once, for all the records
+	} else {
+		x, aNum = readNumeral(a)
 	}
-	y, bNum := readNumeral(b)
 	if pb != nil {
 		y, bNum = pb.text, pb.isNum
+	} else {
+		y, bNum = readNumeral(b)
 	}
 	if !aNum || !bNum {
 		return strings.Compare(a, b)
