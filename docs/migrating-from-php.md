@@ -168,8 +168,9 @@ Most code ports line by line. These differences matter while you port:
   codes and nothing else.
 - **No silent `=`.** An unknown `where` operator is an error, not an equality test. A path longer than
   512 bytes, dots included, or more than 32 segments is `ErrInvalidPath`; PHP has no limit.
-  `WherePath` takes string segments only: PHP's key array may hold `null`, which ends the path
-  there. A JSON number beyond the range of a double is `ErrInvalidValue`; PHP reads it as `INF`.
+  `WherePath` takes string segments only: PHP's key array can hold other values, such as a `null`
+  that ends the walk of the path there. A JSON number beyond the range of a double is
+  `ErrInvalidValue`; PHP reads it as `INF`.
   A `json.Number` that is not a JSON number, such as `+1`, `01` or `NaN`, which Go's own parsers
   read, is refused the same way by `New`, `With` and `Where`.
 - **No `TypeError`s.** Where PHP's declared return type rejects the data, the port returns a value: the
@@ -184,6 +185,8 @@ Most code ports line by line. These differences matter while you port:
   attribute that `With` gave another shape, a typed getter returns its zero value, where PHP's
   typed getters throw and its untyped ones return the value. The map getters keep a list keyed by
   its index and read each element as their type, where PHP returns the list as it is.
+  `TranslationIn()` returns a native name that is not a record as it holds it, where PHP's
+  `getTranslation()` throws.
 - **Three-state booleans.** `UsesPostalCode()`, `Landlocked()` and `EUMember()` return a `Tristate`.
   `.True()` is PHP's answer; `.Known()` tells "not recorded" from `false`.
 - **Empty instead of `null`.** Getters return zero values for missing data. `divisions.Lookup` returns an

@@ -58,8 +58,9 @@ func (m Map[V]) All() iter.Seq2[string, V] {
 	}
 }
 
-// MarshalJSON writes the map as a JSON object whose keys keep their order, as the data has it, and
-// null for the zero Map. Go-only: encoding/json calls it.
+// MarshalJSON writes the map as a JSON object whose keys keep their order, as the data has it, as
+// a JSON array for a map the data holds as a list, and null for the zero Map. Go-only:
+// encoding/json calls it.
 func (m Map[V]) MarshalJSON() ([]byte, error) {
 	if !m.present {
 		return []byte("null"), nil

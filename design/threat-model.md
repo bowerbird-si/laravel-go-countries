@@ -10,10 +10,13 @@ Five packages with one job: answer questions about countries from data that is e
 module. There is no network access, no file system access at run time, no configuration and no
 logging. `internal/gen` writes the data files from the pinned upstream release: it refuses a
 directory that is not a Git checkout at the pinned commit, and reads each file from that commit's
-objects with Git's replacement objects disabled, never from a working tree. The time zone and
-locale tables come from the shared PHP fixtures, `timezones_locales.json` and the getter sweep,
-which `scripts/kit parity sync` copies and CI checks against their owner's commit. The conformance
-tests compare the digests of the embedded files with what PHP read.
+objects with Git's replacement objects disabled, never from a working tree. It trusts the checkout's
+own Git metadata, the `git` executable and nothing else of its environment: Git runs without any
+`GIT_*` variable of the process and without system or global configuration, so an inherited
+`GIT_DIR` selects no other repository. The time zone and locale tables come from the shared PHP
+fixtures, `timezones_locales.json` and the getter sweep, which `scripts/kit parity sync` copies and
+CI checks against their owner's commit. The conformance tests compare the digests of the embedded
+files with what PHP read.
 
 ## Trust boundaries
 
@@ -44,6 +47,9 @@ build; `FromGo` orders a Go map's keys once, and `Translations()` its languages 
 a dotted path a segment at a time and never splits it. `Where` reads its value as a number once,
 each element of an array included, then compares every record of the long list with it. A
 `json.Number` is read by JSON's grammar, where `strconv` also reads `NaN`, `Inf`, `+1` and `01`.
+The constant is larger for some shapes: a document of 65,536 small numbers, 133 KB of JSON, takes
+6.6 MB and 21 ms to decode, and a query with three wildcards 1.2 MB and 1.25 ms on the shipped data.
+The limits above bound both.
 
 Malformed UTF-8 and an unpaired surrogate in a JSON string are accepted and replaced with U+FFFD,
 as `encoding/json` does. They are neither an error nor a path into another file.
@@ -58,9 +64,9 @@ as `encoding/json` does. They are neither an error nor a path into another file.
 | A code is used as a file path, as PHP's loader does | every code is looked up in a fixed table, and a file is named by the table's own spelling only: `Translations()` too, for a record the application built itself | `TestTraversalInputsAreNotFound`, `TestLookupIgnoresCase`, `FuzzLookup` |
 | A caller changes the shared data for everyone | lists and maps returned by getters are copies; `With` returns a copy | `TestReturnedValuesAreCopies`, `TestWithCopies` |
 | A data race under concurrent use | the caches are `sync.Once` and `atomic.Pointer`; the suite runs with `-race` | `TestConcurrentUse` |
-| A panic on an input nobody wrote a test for | fuzz targets for every input above, with their seeds in the test files; `FuzzWhere` and `FuzzWherePath` also hold each result to the comparison, country by country; `FuzzNumber` holds every `json.Number` to JSON's number grammar; the two round-trip targets skip a value near the parser's limit, whose JSON can be a few bytes longer than its text | `FuzzParse`, `FuzzUnmarshalJSON`, `FuzzRecord`, `FuzzNumber`, `FuzzWhere`, `FuzzWherePath`, `FuzzLookup`, `FuzzRule` |
+| A panic on an input nobody wrote a test for | fuzz targets for every input above, with their seeds in the test files; `FuzzWhere` and `FuzzWherePath` also hold each result to the comparison, country by country; `FuzzNumber` holds `With`, `New` and `Where` to an oracle of JSON's number grammar written for the test; the two round-trip targets skip a value near the parser's limit, whose JSON can be a few bytes longer than its text | `FuzzParse`, `FuzzUnmarshalJSON`, `FuzzRecord`, `FuzzNumber`, `FuzzWhere`, `FuzzWherePath`, `FuzzLookup`, `FuzzRule` |
 | A vulnerable dependency | the data packages import the standard library alone; `govulncheck` runs in CI | `deps_test.go`, `scripts/kit ci` |
-| A supply-chain change to the data | the embedded files are generated from the pinned upstream commit, which the generator verifies in a Git checkout before it reads the commit's objects, replacement objects disabled, and compared by SHA-256 | `internal/gen`'s `TestSourceReadsTheVerifiedObjects` and `TestVerifyUpstream`; `TestConformanceResources` and the assets' copies of it |
+| A supply-chain change to the data | the embedded files are generated from the pinned upstream commit, which the generator verifies in a Git checkout before it reads the commit's objects, replacement objects disabled, in an environment that names no other repository, and compared by SHA-256 | `internal/gen`'s `TestSourceReadsTheVerifiedObjects`, `TestSourceIgnoresTheGitEnvironment` and `TestVerifyUpstream`; `TestConformanceResources` and the assets' copies of it |
 
 ## What the package does not do
 
@@ -75,5 +81,7 @@ as `encoding/json` does. They are neither an error nor a path into another file.
 
 ## Before a release
 
-Run every fuzz target for a minute, run `scripts/kit ci`, and record the independent `review-port`
-audit and the independent security review in the release pull request.
+Run every fuzz target for a minute, run `scripts/kit ci`, run `GOARCH=386 go test` for the module's
+own packages (`countryrule` cannot build there: the framework's `pagination` package has a constant
+past a 32-bit `int`), and record the independent `review-port` audit and the independent security
+review in the release pull request.

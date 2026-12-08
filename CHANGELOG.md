@@ -53,16 +53,25 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - An unknown `Where` operator was repeated in full in its error. Long values are clipped.
 - `Where` read its value again as a number for every record when it was compared with a text field
   or an array, so a numeric text of four kilobytes against `capital` took 3.8 ms and 1 MB a query.
-  The value is read once, each element of an array included: 13 µs and 48 bytes.
+  The value is read once, each element of an array included: that query now takes 26 µs and 4.2 KB,
+  and 13 µs and under 50 bytes when the text is not a number.
 - A `json.Number` was read with Go's parsers: `+1`, `01`, `NaN` and `Inf` built a record that
   `json.Marshal` then failed on, and its bytes did not count towards the 16 MiB limit. It follows
   JSON's grammar now and is `ErrInvalidValue` otherwise, from `New`, `With` and `Where` alike.
 - `Get` allocated twice for a key that is not an index of a list. It allocates nothing.
-- The generator accepted a directory without Git metadata once its changelog named the release,
-  and it read Git with replacement objects enabled. It requires a Git checkout at the pinned
-  commit, and reads with replacements disabled.
+- A list index was accumulated in the machine's own int, so on a 32-bit architecture its digits
+  wrapped: `Get("alt_spellings.4294967296")` gave the first spelling, and
+  `Get("alt_spellings.2147483648")` panicked. The index is checked before every step, the same on
+  every architecture.
+- The generator accepted a directory without Git metadata once its changelog named the release, it
+  read Git with replacement objects enabled, and it passed the process's environment on, so that an
+  inherited `GIT_DIR` selected another repository. It requires a Git checkout at the pinned commit,
+  and reads with replacements disabled, without Git's variables and without system or global
+  configuration.
 - The README and the guide said the map getters keep a list as it is. They read each element as
-  their type, and the reshaped-attribute row of `parity.toml` says so.
+  their type, and the reshaped-attribute row of `parity.toml` says so. That row, the README and the
+  guide also record what `TranslationIn()` gives for a native name that is not a record, where
+  PHP's `getTranslation()` throws.
 - The cookbook's checkout recipe looked the codes up after its rules had failed. It shows the
   failures and stops, as the example CI runs does.
 

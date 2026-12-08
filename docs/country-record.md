@@ -63,7 +63,9 @@ ch.Translation().Common()        // "Schweiz": "deu" sorts first for Switzerland
 
 Native names set with `With` join the map, as they do in PHP. When their keys compare in no consistent
 order, such as `" 10"`, `"!"` and `10`, the port keeps its own order where PHP's comes from its sort; every
-name is still found by its key.
+name is still found by its key. A native name set to something that is not a record, such as a string,
+is returned by `TranslationIn()` as it holds it, with empty names: PHP's `getTranslation()` throws a
+`TypeError` there, while its `getTranslations()` returns the value as it is.
 
 ## Languages
 

@@ -69,7 +69,7 @@ PHP's two-argument form, `where('capital', 'Cairo')`, is `Where("capital", "=", 
   `null == false` in PHP.
 - `WherePath(segments, operator, value)` takes the path already split, for a key that contains a dot.
   With `nil` segments it compares the whole record. The segments are strings: PHP's key array can
-  also hold `null`, which ends the path there.
+  hold other values, such as a `null` that ends the walk of the path there.
 
 ### Operators
 

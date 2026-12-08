@@ -90,6 +90,7 @@ tests = [
     "conformance_test.go::TestConformanceLists",
     "testdata/conformance/shortlist.jsonl#shortlist:eg",
     "testdata/conformance/longlist.jsonl#longlist:sg",
+    "conformance_test.go::TestConformanceLoader/helper-countries-longlist",
 ]
 core = true
 
@@ -107,7 +108,7 @@ tests = [
 id = "countries.loader.where"
 upstream = "CountryLoader::where($key, $operator, $value), with operatorForWhere(), get(), pluck() and collapse()"
 status = "diverged"
-reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments, dots included, gives ErrInvalidPath, where PHP has no limit. A path given as segments takes strings only: PHP's key array may hold null, which ends the path there. A JSON number beyond the range of a double, which PHP's json_decode reads as INF, is ErrInvalidValue. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
+reason = "An operator PHP does not know, such as `LIKE`, gives ErrInvalidOperator, where PHP silently compares with `=`. A path past 512 bytes or 32 segments, dots included, gives ErrInvalidPath, where PHP has no limit. A path given as segments takes strings only: PHP's key array can hold other values, a null that ends the walk of the path there, and an integer or a boolean that becomes an array key as PHP casts it. A JSON number beyond the range of a double, which PHP's json_decode reads as INF, is ErrInvalidValue. Every other case follows PHP: the operators with its conversions, dotted and wildcard paths, and get(), pluck() and collapse() inside Where."
 tests = [
     "conformance_test.go::TestConformanceWhere",
     "testdata/conformance/where.json#where-unknown-operator-falls-back-to-equality",
@@ -118,6 +119,7 @@ tests = [
     "countries_test.go::TestWhereReadsItsValueOnce",
     "countries_test.go::TestJSONNumbersPassTheJSONGrammar",
     "internal/phpcmp/phpcmp_test.go::TestPreparedAgreesWithMatch",
+    "countries_test.go::TestAListIndexPastTheListIsNotFound",
 ]
 core = true
 
@@ -227,6 +229,8 @@ tests = [
     "conformance_test.go::TestConformanceCountryAttributes",
     "testdata/conformance/country.json#country-get:geo.borders.00",
     "countries_test.go::TestGet",
+    "countries_test.go::TestAListIndexPastTheListIsNotFound",
+    "internal/attr/attr_test.go::TestListIndexDoesNotWrap",
 ]
 core = true
 
@@ -376,11 +380,14 @@ tests = [
 id = "countries.country.get_translation"
 upstream = "Country::getTranslation($languageCode = null)"
 status = "covered"
+reason = "Covered for the shipped data and for a native name the application set as a record. PHP's getTranslation() throws a TypeError for a native name that is not a record, where its getTranslations() returns the value as it is; the port's TranslationIn returns it as it holds it, which countries.country.getters_on_reshaped_attributes records."
 tests = [
     "conformance_test.go::TestConformanceCountryTranslations",
     "conformance_test.go::TestConformanceTranslationsAfterSet",
     "testdata/conformance/country.json#country-translations-ch",
     "testdata/conformance/country.json#country-translations-integer-native-keys",
+    "testdata/conformance/country.json#country-translation-native-scalar",
+    "countries_test.go::TestTranslationInKeepsANativeNameOfAnotherShape",
 ]
 
 [[ability]]
@@ -846,8 +853,8 @@ tests = ["countryrule/countryrule_test.go::TestRulesInAForm", "countryrule/larav
 id = "countries.country.getters_on_reshaped_attributes"
 upstream = "The list and map getters, such as getTlds() and getBorders(), on an attribute that set() gave another shape"
 status = "diverged"
-reason = "PHP's `?array` getters return whatever array the attribute holds, and its untyped getters (`getIsoAlpha2()`, `getIsoAlpha3()`, `usesPostalCode()`, `isLandlocked()`, `getAr5()`, `isEuMember()`, `getDataProtection()`) return whatever value it holds. The port's getters are typed: a list getter such as TLDs gives no domains for a map and leaves out an element that is not a text, a string getter gives an empty string for a scalar, where PHP's `?string` getters throw a TypeError, and the three boolean getters give Unknown for a value that is not a bool. The map getters keep a list keyed by its index and read each element as their type: Languages gives an empty string for a language that is not a text, and Currencies a currency with the key as its code for one that is not a record. The shipped data always has the declared shape, so this shows only after With."
-tests = ["conformance_test.go::TestConformanceCountryByCode", "countries_test.go::TestGettersReadTheShapesTheDataNeverUses", "testdata/conformance/country.json#country-tld-on-a-map"]
+reason = "PHP's `?array` getters return whatever array the attribute holds, and its untyped getters (`getIsoAlpha2()`, `getIsoAlpha3()`, `usesPostalCode()`, `isLandlocked()`, `getAr5()`, `isEuMember()`, `getDataProtection()`) return whatever value it holds. The port's getters are typed: a list getter such as TLDs gives no domains for a map and leaves out an element that is not a text, a string getter gives an empty string for a scalar, where PHP's `?string` getters throw a TypeError, and the three boolean getters give Unknown for a value that is not a bool. The map getters keep a list keyed by its index and read each element as their type: Languages gives an empty string for a language that is not a text, and Currencies a currency with the key as its code for one that is not a record. PHP's getTranslation() throws for a native name that is not a record, where its getTranslations() returns the value as it is: the port's TranslationIn returns it as it holds it, with empty names. The shipped data always has the declared shape, so this shows only after With."
+tests = ["conformance_test.go::TestConformanceCountryByCode", "countries_test.go::TestGettersReadTheShapesTheDataNeverUses", "countries_test.go::TestTranslationInKeepsANativeNameOfAnotherShape", "testdata/conformance/country.json#country-tld-on-a-map"]
 
 [[ability]]
 id = "countries.country.translations_circular_keys"

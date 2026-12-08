@@ -62,8 +62,8 @@ func (c Currency) MinorUnit() int { return c.minor }
 var currencyFields = [4]string{"iso_4217_code", "iso_4217_numeric", "iso_4217_name", "iso_4217_minor_unit"}
 
 // MarshalJSON writes the record the data holds, under the upstream's names: null for the zero value,
-// the code alone for a currency of the short list, and the four fields where the record has them, an
-// empty code included. Go-only: encoding/json calls it.
+// an object of the code alone for a currency of the short list, and the four fields where the record
+// has them, an empty code included. Go-only: encoding/json calls it.
 func (c Currency) MarshalJSON() ([]byte, error) {
 	switch {
 	case !c.present:
