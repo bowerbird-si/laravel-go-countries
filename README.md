@@ -15,7 +15,7 @@ embedded in the module: no files to publish, no network, no configuration.
 ## Quick start
 
 ```sh
-go get github.com/bowerbird-si/laravel-go-countries@v0.1.0
+go get github.com/bowerbird-si/laravel-go-countries@v0.2.0
 ```
 
 ```go
@@ -149,7 +149,7 @@ Laravel:
 ## Installation and configuration
 
 ```sh
-go get github.com/bowerbird-si/laravel-go-countries@v0.1.0
+go get github.com/bowerbird-si/laravel-go-countries@v0.2.0
 ```
 
 | Import | What it adds |
@@ -170,7 +170,7 @@ standard library alone.
 <!-- kit:compatibility -->
 | Module | Framework | Lowest supported | Latest tested | Go |
 | --- | --- | --- | --- | --- |
-| `github.com/bowerbird-si/laravel-go-countries` | `go.laravel.com` v0.2.0 | v0.2.0 | v0.2.0 | 1.27 |
+| `github.com/bowerbird-si/laravel-go-countries` | `go.laravel.com` v0.3.0 | v0.3.0 | v0.3.0 | 1.27 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->

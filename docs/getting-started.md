@@ -5,11 +5,11 @@ This page installs the module, looks up a first country and explains where the d
 ## Install
 
 ```sh
-go get github.com/bowerbird-si/laravel-go-countries@v0.1.0
+go get github.com/bowerbird-si/laravel-go-countries@v0.2.0
 ```
 
-The module needs Go 1.27. The root package and the three asset packages use the standard library only;
-the validation rules in `countryrule` use Laravel for Go (`go.laravel.com`).
+The module needs Go 1.27. The root package and the three asset packages use only the standard
+library. The validation rules in `countryrule` require `go.laravel.com` v0.3.0.
 
 ## Look up a country
 
