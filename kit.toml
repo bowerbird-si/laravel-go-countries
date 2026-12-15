@@ -2,8 +2,8 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.3.19"
-commit = "23086d6ac61598f9590b1d93d0cfd0ee86e18a1d"
+version = "0.3.24"
+commit = "9f341458eac10a9f8cda5a7d7efe4f4950c8a3a0"
 
 [package]
 name = "laravel-go-countries"
@@ -11,7 +11,7 @@ slug = "go-countries"
 language = "go"
 kind = "port"
 # MIT code, mledoze data under ODbL-1.0 / DBCL-1.0, and ICU 72.1 locale data under Unicode-DFS-2016 (see NOTICE).
-license = "MIT AND ODbL-1.0 AND Unicode-DFS-2016"
+license = "MIT AND ODbL-1.0 AND Unicode-DFS-2016 AND DBCL-1.0"
 description = "Go port of rinvex/countries: country and currency data for 250 countries and territories: names, ISO codes, languages, dialling, flags, divisions and GeoJSON, with Laravel validation rules."
 status = "alpha"                # pre-release until the first release, then alpha | beta | stable
 laravel = true
