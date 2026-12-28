@@ -61,7 +61,7 @@ func TestRoute(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &answered); err != nil {
 		t.Fatalf("a valid form: status %d, body %s: %v", response.Code, response.Body, err)
 	}
-	// The framework writes a map's keys in no fixed order, so the test compares the fields.
+	// Compare the decoded fields.
 	if response.Code != http.StatusOK || len(answered) != 2 || answered["country"] != "Egypt" || answered["currency"] != "EGP" {
 		t.Errorf("a valid form: status %d, body %s", response.Code, response.Body)
 	}
